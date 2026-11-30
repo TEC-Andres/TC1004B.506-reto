@@ -15,3 +15,6 @@ out/
 # Prisma
 backend/prisma/*.db
 backend/prisma/migrations/dev/
+
+# Python
+__pycache__/
