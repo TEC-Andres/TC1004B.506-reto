@@ -1,9 +1,10 @@
 // Small presentational building blocks shared by every page.
+import Link from "next/link";
 import type { Tono } from "@/lib/derive";
 
 export function PageHeader({ title, subtitle, children }: { title: string; subtitle?: string; children?: React.ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
       <div>
         <h1 className="text-2xl font-semibold text-ink">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>}
@@ -49,28 +50,43 @@ export function Estado({ activo, si = "Activo", no = "Inactivo" }: { activo: boo
   return <Badge tono={activo ? "ok" : "neutral"}>{activo ? si : no}</Badge>;
 }
 
-export function Stat({ label, value, hint, tono }: { label: string; value: React.ReactNode; hint?: string; tono?: Tono }) {
-  const accent = tono === "bad" ? "border-l-bad" : tono === "warn" ? "border-l-warn" : tono === "ok" ? "border-l-ok" : "border-l-brand-500";
-  return (
-    <div className={`rounded-card border border-line border-l-4 bg-surface p-4 shadow-card ${accent}`}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{label}</p>
-      <p className="mt-1 text-3xl font-semibold text-ink">{value}</p>
-      {hint && <p className="mt-1 text-xs text-ink-muted">{hint}</p>}
-    </div>
+export function Stats({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return <div className={`grid gap-4 ${className}`}>{children}</div>;
+}
+
+// Each tile has its own hue to tell them apart; the label, not the colour, says what it means.
+const tintes = {
+  azul: "bg-tile-blue/8 text-tile-blue",
+  verde: "bg-tile-green/8 text-tile-green",
+  naranja: "bg-tile-orange/8 text-tile-orange",
+  rojo: "bg-tile-red/8 text-tile-red",
+} as const;
+
+export function Stat({ label, value, hint, color, href }: { label: string; value: React.ReactNode; hint?: string; color: keyof typeof tintes; href?: string }) {
+  const clase = `rounded-2xl p-6 ${tintes[color]}`;
+  const cuerpo = (
+    <>
+      <p className="text-sm font-semibold">{label}</p>
+      <p className="mt-2 text-5xl font-semibold tracking-tight">{value}</p>
+      {hint && <p className="mt-2 text-xs text-ink-muted">{hint}</p>}
+    </>
   );
+  return href
+    ? <Link href={href} className={`${clase} transition-transform hover:shadow-md motion-safe:hover:scale-[1.02]`}>{cuerpo}</Link>
+    : <div className={clase}>{cuerpo}</div>;
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="px-5 py-8 text-center text-sm text-ink-muted">{children}</p>;
 }
 
-export function Avatar({ nombre, foto }: { nombre: string; foto?: string | null }) {
+export function Avatar({ nombre, foto, className = "h-9 w-9 text-xs" }: { nombre: string; foto?: string | null; className?: string }) {
   const iniciales = nombre.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   return foto ? (
     // eslint-disable-next-line @next/next/no-img-element -- arbitrary user-provided path
-    <img src={foto} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+    <img src={foto} alt="" className={`shrink-0 rounded-full object-cover ${className}`} />
   ) : (
-    <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700">
+    <span aria-hidden className={`flex shrink-0 items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-700 ${className}`}>
       {iniciales}
     </span>
   );
@@ -109,6 +125,15 @@ export function Select({ value, onChange, label, options }: {
   );
 }
 
+// The brand colour strip under the landing page hero.
+export function Franja() {
+  return (
+    <div aria-hidden className="flex h-1">
+      {["bg-info", "bg-ok", "bg-brand-500", "bg-accent", "bg-brand-700", "bg-ink"].map((c) => <span key={c} className={`flex-1 ${c}`} />)}
+    </div>
+  );
+}
+
 // Heroicons (outline, MIT) paths, inlined to avoid a dependency.
 const paths = {
   home: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6",
@@ -124,7 +149,7 @@ const paths = {
   bell: "M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9",
   menu: "M4 6h16M4 12h16M4 18h16",
   back: "M15 19l-7-7 7-7",
-  down: "M19 9l-7 7-7-7",
+  logout: "M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1",
 } as const;
 
 export function Icon({ name, className = "h-5 w-5" }: { name: keyof typeof paths; className?: string }) {

@@ -1,13 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { leerSesion, loadAll, SinSesion, type Source } from "@/lib/api";
 import { indexes, inventario, type EstadoHerramienta, type Ix } from "@/lib/derive";
 import type { Data, Sesion } from "@/lib/types";
 import { Bienvenida } from "./Bienvenida";
-import { Login } from "./Login";
 
 const REFRESH_MS = 30_000;
+const HABIA_SESION = "toolnest-habia-sesion"; // hint only; the server cookie stays the authority
 
 type Ctx = {
   data: Data;
@@ -34,21 +35,37 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<{ data: Data; sesion: Sesion | null; source: Source; error?: string; updatedAt: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [sinSesion, setSinSesion] = useState<boolean | null>(null); // null: not checked yet
-  const [pidiendoLogin, setPidiendoLogin] = useState(false);
+  const router = useRouter();
+  const pathname = usePathname();
+  const ultima = useRef(0);
 
   const refresh = useCallback(async () => {
+    const mia = ++ultima.current;
     setRefreshing(true);
     try {
-      // who is asking comes first: no session, no data requests
-      const sesion = await leerSesion();
-      setSinSesion(false);
-      setPidiendoLogin(false);
-      const r = await loadAll();
-      setState({ ...r, sesion, updatedAt: Date.now() });
-    } catch (e) {
-      if (!(e instanceof SinSesion)) throw e;
-      setState(null); // drop the data once the session ends
-      setSinSesion(true);
+      // A browser that had a session gets one silent retry before the landing page:
+      // a stray 401 on reload must not flash it. shortcut: one retry, no backoff.
+      for (let reintento = Boolean(localStorage.getItem(HABIA_SESION)); ; reintento = false) {
+        try {
+          // who is asking comes first: no session, no data requests
+          const sesion = await leerSesion();
+          if (mia !== ultima.current) return; // a newer refresh (e.g. right after login) owns the state
+          setSinSesion(false);
+          const r = await loadAll();
+          if (mia !== ultima.current) return;
+          localStorage.setItem(HABIA_SESION, "1");
+          setState({ ...r, sesion, updatedAt: Date.now() });
+          return;
+        } catch (e) {
+          if (!(e instanceof SinSesion)) throw e;
+          if (mia !== ultima.current) return; // stale 401 from before the login must not bring the landing back
+          if (reintento) continue;
+          localStorage.removeItem(HABIA_SESION);
+          setState(null); // drop the data once the session ends
+          setSinSesion(true);
+          return;
+        }
+      }
     } finally {
       setRefreshing(false);
     }
@@ -67,9 +84,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return { ...state, ix, inv: inventario(state.data, ix), refreshing, refresh };
   }, [state, refreshing, refresh]);
 
+  const enLanding = pathname === "/";
+  useEffect(() => {
+    if (sinSesion && !enLanding) router.replace("/auth");
+  }, [sinSesion, enLanding, router]);
+
   // only on a confirmed missing session: while still checking, a signed-in user must not see the landing page
   if (sinSesion) {
-    return pidiendoLogin ? <Login onOk={refresh} /> : <Bienvenida onEntrar={() => setPidiendoLogin(true)} />;
+    return enLanding ? <Bienvenida onEntrar={() => router.push("/auth")} /> : null;
   }
   if (!value) {
     return (

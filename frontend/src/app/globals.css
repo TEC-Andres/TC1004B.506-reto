@@ -15,13 +15,12 @@
   --color-brand-600: #c2410c;
   --color-brand-700: #9a3412;
 
-  --color-canvas: #f4f5f7; /* page background */
-  --color-surface: #ffffff; /* cards */
+  --color-canvas: #f4f5f7; /* sidebar, hovers, quiet fills */
+  --color-surface: #ffffff; /* page and cards */
   --color-line: #e3e6ea; /* borders, dividers */
   --color-ink: #1f2933; /* primary text */
   --color-ink-muted: #52606d; /* secondary text */
   --color-ink-faint: #7b8794; /* timestamps, hints (large/bold or non-essential only) */
-  --color-sidebar: #1f2933;
 
   --color-ok: #1f7a4d;
   --color-ok-bg: #e3f5ea;
@@ -32,14 +31,20 @@
   --color-info: #1d5fa8;
   --color-info-bg: #e3effc;
 
+  /* summary tiles, apple.com hues; each is AA on its own 8% tint */
+  --color-tile-blue: #0066cc;
+  --color-tile-green: #1d7431;
+  --color-tile-orange: #b64400;
+  --color-tile-red: #c90014;
+
   --color-accent: #f9b90a; /* logo yellow; decoration only, too light for text */
 
   --radius-card: 6px;
-  --shadow-card: 0 1px 3px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.04);
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04);
 }
 
 body {
-  background: var(--color-canvas);
+  background: var(--color-surface);
   color: var(--color-ink);
 }
 
@@ -48,7 +53,7 @@ body {
   outline-offset: 2px;
 }
 
-/* public pages: faint grid paper and the landing page's two animations */
+/* brand grid paper (landing, login, profile) and the landing page's animations */
 .cuadricula {
   --trazo: color-mix(in srgb, var(--color-line) 60%, transparent);
   background-color: var(--color-canvas);
