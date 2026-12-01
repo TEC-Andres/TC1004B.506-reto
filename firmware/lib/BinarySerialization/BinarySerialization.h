@@ -28,7 +28,7 @@
     /* caja RFID (jared.cpp); sensor nodes leave these at 0 */                       \
     X(origenUhf,           1)  /* 0 = HF card (MFRC522), 1 = UHF tag (YRM100)    */ \
     X(autorizado,          1)  /* door opened (Accesos.resultado)                */ \
-    X(nombre,              4)  /* index into NOMBRES, 0 = unknown                */ \
+    X(nombre,              4)  /* unused (the DB names the owner), always 0       */ \
     X(tarjetaAlta,        32)  /* top 32 bits of the 96-bit UHF EPC              */ \
     X(tarjetaBaja,        64)  /* low 64 bits of the EPC / the 32-bit HF UID     */
 
@@ -42,11 +42,6 @@ struct EstadoNodo {
 static_assert(0 ESTADO_CAMPOS(X_SUMA) == 128, "ESTADO_CAMPOS must add up to 128 bits");
 #undef X_SUMA
 static_assert(sizeof(EstadoNodo) == 16, "EstadoNodo must be 128 bits");
-
-// Registered card/tag names, sent as their index (nombre field). Must be identical on
-// the box and the master; index 0 is "unknown". Add names at the end only.
-static const char *const NOMBRES[] = {"Desconocida", "Tarjeta A", "Tarjeta B", "Tarjeta C"};
-static_assert(sizeof(NOMBRES) / sizeof(NOMBRES[0]) <= 16, "nombre is 4 bits: at most 16 names");
 
 namespace BinarySerialization {
 

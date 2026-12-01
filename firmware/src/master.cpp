@@ -11,6 +11,7 @@
 #include <espnow.h>
 #include <Schedule.h>
 #include "BinarySerialization.h"
+#include "Tarjetas.h"
 #include "helperSQL.h"
 
 constexpr uint8_t  CHANNEL = 1;          // must match slaves (and the router's channel when WiFi is up)
@@ -116,8 +117,7 @@ bool printTask() {
                 if (e.tarjetaAlta || e.tarjetaBaja) {   // only the RFID box fills tarjeta
                     char hex[25];
                     BinarySerialization::tarjetaHex(e, hex);
-                    Serial.printf(" tarjeta=%s -> %s", hex,
-                                  e.nombre < sizeof NOMBRES / sizeof NOMBRES[0] ? NOMBRES[e.nombre] : "?");
+                    Serial.printf(" tarjeta=%s -> %s", hex, e.autorizado ? "autorizado" : "denegado");
                 }
                 Serial.println();
             }

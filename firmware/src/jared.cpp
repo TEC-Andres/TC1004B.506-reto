@@ -1,19 +1,22 @@
 #include <Arduino.h>
+#include <EEPROM.h>
 #include <ESP8266WiFi.h>
 #include <LiquidCrystal_I2C.h>
 #include <SoftwareSerial.h>
 #include <Wire.h>
 
 #include "BinarySerialization.h"
+#include "Tarjetas.h"
 #include "RfidDoor.h"
 #include "YRM100.h"
+#include "helperSQL.h"   // leerTarjetas (WiFi and DB credentials in secrets.h)
 
 // ========================================
 // TOOLNEST - CAJA RFID (manda su estado de 128 bits al master)
 // ========================================
 
 const uint8_t CONTROLADOR_ID = 2;   // dieguito es el 1
-const uint8_t CANAL_ESPNOW = 1;     // debe coincidir con master
+const uint8_t CANAL_ESPNOW = 1;     // debe coincidir con master y con el canal del router
 const unsigned long INTERVALO_ENVIO = 500;   // el master marca offline tras 3 s sin datos
 // Una lectura HF se repite ~1 s (por si se pierde un paquete) y luego se borra, asi el master
 // la cuenta una sola vez y la misma tarjeta otra vez despues cuenta como lectura nueva.
@@ -76,6 +79,56 @@ void beginUhfSerial() {
     }
 }
 
+// ---------------- TARJETAS AUTORIZADAS ----------------
+// Read from the database over WiFi (no master needed). The last list is kept in flash,
+// so the box still opens after a reboot without network.
+// shortcut: no expiry, while the box is offline a revoked card keeps working
+
+constexpr uint32_t EEPROM_MAGIA = 0x544E4532;     // "TNE2"
+constexpr uint32_t CONSULTA_MS = 10000;           // how often the list is refreshed
+constexpr uint32_t REINTENTO_MS = 30000;          // slower after a failure: each try blocks the box
+
+struct Guardado {
+    uint32_t magia;
+    Tarjetas::Lista lista;
+};
+
+Tarjetas::Lista permitidas{};
+
+void cargarTarjetas() {
+    static Guardado g;
+    EEPROM.begin(sizeof g);
+    EEPROM.get(0, g);
+    if (g.magia == EEPROM_MAGIA && g.lista.n <= Tarjetas::MAX_TARJETAS) permitidas = g.lista;
+    Serial.printf("Tarjetas guardadas: %u\n", permitidas.n);
+}
+
+void actualizarTarjetas() {
+    static uint32_t ultima = 0, espera = 0;
+    // The query blocks, so never while the door is open.
+    if (door.abierta() || WiFi.status() != WL_CONNECTED || millis() - ultima < espera) return;
+
+    static Tarjetas::Lista nueva;
+    const bool ok = helperSQL::leerTarjetas(CONTROLADOR_ID, nueva);
+    ultima = millis();
+    espera = ok ? CONSULTA_MS : REINTENTO_MS;
+    if (!ok) {
+        Serial.println("No se pudo leer la lista de tarjetas");
+        return;
+    }
+    if (Tarjetas::iguales(nueva, permitidas)) return;   // write flash only on real changes (it wears out)
+
+    permitidas = nueva;
+    static Guardado g;
+    g.magia = EEPROM_MAGIA;
+    g.lista = permitidas;
+    EEPROM.put(0, g);
+    if (!EEPROM.commit()) Serial.println("No se pudo guardar la lista de tarjetas");
+    Serial.printf("Lista de tarjetas actualizada: %u\n", permitidas.n);
+}
+
+const char *identificar(const uint8_t *id, uint8_t len) { return Tarjetas::buscar(permitidas, id, len); }
+
 // ---------------- ENVIO AL MASTER ----------------
 
 void enviarEstado() {
@@ -83,13 +136,10 @@ void enviarEstado() {
 }
 
 // Cada deteccion (HF o UHF) actualiza el estado y se manda de inmediato.
-void onDoorEvent(const char* source, const String& id, const char* label, bool authorized) {
+void onDoorEvent(const char* source, const String& id, const char*, bool authorized) {
     BinarySerialization::ponerTarjeta(estado, id.c_str());  // UID HF o EPC UHF completo
     estado.origenUhf = strcmp(source, "UHF") == 0;
     estado.autorizado = authorized;
-    estado.nombre = 0;  // "Desconocida"
-    for (uint8_t i = 1; i < sizeof NOMBRES / sizeof NOMBRES[0]; i++)
-        if (strcmp(label, NOMBRES[i]) == 0) estado.nombre = i;
     enviarEstado();
     ultimoEnvio = ultimaTarjeta = millis();
 }
@@ -114,27 +164,24 @@ void setup() {
         ESP.restart();
     }
 
-    // Tarjetas HF (13.56 MHz) que SI pueden abrir la caja. Los nombres salen de
-    // NOMBRES (BinarySerialization.h) para que el master los conozca por su numero.
-    door.addCard(0xED, 0x5A, 0x19, 0x06, NOMBRES[1]);
-    door.addCard(0xAB, 0x3C, 0x5B, 0x06, NOMBRES[2]);
-    door.addCard(0x0A, 0x2D, 0xF9, 0x05, NOMBRES[3]);
+    // Join the router for the database. Not blocking: the box works while it connects.
+    // shortcut: without the router, WiFi scanning can delay ESP-NOW packets to the master
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
-    // Tags UHF que SI pueden abrir la caja. Acerca el tag, copia el EPC que
-    // sale en el monitor serial, agrega su nombre al final de NOMBRES y ponlo aqui:
-    // door.addUhfTag("E2806894000050XXXXXXXXXX", NOMBRES[4]);
-
+    cargarTarjetas();
+    door.onIdentify(identificar);
     door.onEvent(onDoorEvent);
     door.begin();  // lector RFID, YRM100, LCD y servo
 }
 
 void loop() {
+    actualizarTarjetas();
     door.update();
 
     // Un tag UHF se sigue reportando mientras este en el campo (herramienta dentro de la caja).
     if (millis() - ultimaTarjeta >= MANTENER_TARJETA && !(estado.origenUhf && door.uhfEnCampo())) {
         estado.tarjetaAlta = estado.tarjetaBaja = 0;
-        estado.origenUhf = estado.autorizado = estado.nombre = 0;
+        estado.origenUhf = estado.autorizado = 0;
     }
 
     // Latido: el master sabe que la caja sigue viva.
