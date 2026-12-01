@@ -15,30 +15,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  # shortcut: fork PRs can't push to GHCR, so they fail unless the tag already exists; prebuild from main if forks matter
+  image:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: firmware
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      name: ${{ steps.image.outputs.name }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: docker/login-action@v3
         with:
-          python-version: "3.12"
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Cache PlatformIO
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.platformio
-            firmware/.pio
-          key: pio-${{ hashFiles('firmware/platformio.ini') }}
-          restore-keys: |
-            pio-
+      - name: Build and push compiler image if missing
+        id: image
+        env:
+          IMAGE: ghcr.io/tec-andres/tc1004b.506-reto-pio-compiler:${{ hashFiles('firmware/Dockerfile', 'firmware/platformio.ini') }}
+        run: |
+          if ! docker manifest inspect "$IMAGE" > /dev/null; then
+            docker build -t "$IMAGE" firmware
+            docker push "$IMAGE"
+          fi
+          echo "name=$IMAGE" >> "$GITHUB_OUTPUT"
 
-      - name: Install PlatformIO
-        run: pip install platformio==6.1.19
+  build:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.name }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # secrets.h is gitignored; compiling only needs the macros to exist
+      - name: Dummy secrets.h
+        run: |
+          mkdir -p firmware/include
+          printf '#define %s\n' 'WIFI_SSID "ci"' 'WIFI_PASSWORD "ci"' 'DB_HOST "ci"' 'DB_PORT 3306' 'DB_USER "ci"' 'DB_PASSWORD "ci"' > firmware/include/secrets.h
 
       - name: Build
-        run: pio run -e nodemcuv2
+        run: pio run -d firmware
