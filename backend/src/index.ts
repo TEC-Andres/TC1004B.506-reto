@@ -1,30 +1,91 @@
 import express from "express";
-import cors from "cors";
 import dotenv from "dotenv";
 import prisma from "./lib/prisma.js";
-import { leerTabla } from "./lib/toolnest.js";
+import { rutas } from "./lib/auth.js";
+import { leerFoto, SinBucket, TIPOS, type Extension } from "./lib/fotos.js";
+import { cambiarFoto, crearUsuario, cuentas, leerTabla } from "./lib/toolnest.js";
+import { leerImagen, REGLA_FOTO, validarUsuario } from "./lib/usuario.js";
 
 dotenv.config();
 
 const app = express();
 const port = Number(process.env.PORT) || 3001;
+const sesion = rutas(cuentas);
 
-app.use(cors());
-app.use(express.json());
-
+// No CORS: the frontend reaches the backend through its own /api proxy (same origin).
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
+
+app.post("/login", express.json(), sesion.conContrasena);
+app.post("/login/tarjeta/inicio", express.json(), sesion.pedirTarjeta);
+app.post("/login/tarjeta", express.json(), sesion.conTarjeta);
+app.post("/logout", sesion.salir);
+
+// Everything below, reading included, needs a session. Writing also needs the admin role,
+// checked before the larger body (a photo) is parsed.
+app.use(sesion.requiereSesion);
+app.get("/sesion", sesion.quienSoy);
+app.put("/mi-contrasena", express.json(), sesion.cambiarContrasena);
+app.put("/usuarios/:id/acceso", sesion.soloAdmin, express.json(), sesion.cambiarAcceso);
+app.post("/usuarios", sesion.soloAdmin, express.json({ limit: "1mb" }));
+// Anyone signed in can change their own picture.
+app.put("/mi-foto", express.json({ limit: "1mb" }), async (req, res) => {
+  const idUsuario: string | null = res.locals.sesion.idUsuario;
+  const foto = leerImagen(req.body?.foto);
+  if (!idUsuario) return void res.status(400).json({ error: "La clave de administrador no tiene perfil." });
+  if (!foto) return void res.status(400).json({ error: REGLA_FOTO });
+  try {
+    await cambiarFoto(idUsuario, foto);
+    res.sendStatus(204);
+  } catch (e) {
+    console.error("ToolNest foto de perfil:", e);
+    if (e instanceof SinBucket) return void res.status(503).json({ error: e.message });
+    res.status(502).json({ error: "ToolNest database error" });
+  }
+});
+app.use(express.json());
 
 app.get("/users", async (_req, res) => {
   const users = await prisma.user.findMany();
   res.json(users);
 });
 
-app.post("/users", async (req, res) => {
+app.post("/users", sesion.soloAdmin, async (req, res) => {
   const { email, name } = req.body;
   const user = await prisma.user.create({ data: { email, name } });
   res.status(201).json(user);
+});
+
+app.get("/fotos/:archivo", async (req, res) => {
+  const m = /^[0-9a-f-]{36}\.(jpg|png|webp)$/.exec(req.params.archivo);
+  if (!m) return void res.sendStatus(404);
+  try {
+    const bytes = await leerFoto(m[0]);
+    if (!bytes) return void res.sendStatus(404);
+    res
+      .set({ "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" })
+      .type(TIPOS[m[1] as Extension])
+      .send(bytes);
+  } catch (e) {
+    console.error("ToolNest foto:", e);
+    res.sendStatus(502);
+  }
+});
+
+app.post("/usuarios", async (req, res) => {
+  const u = validarUsuario(req.body);
+  if (u.error !== undefined) return void res.status(400).json({ error: u.error });
+  try {
+    const creado = await crearUsuario(u);
+    if (creado === "sin-equipo") return void res.status(400).json({ error: "Ese equipo no existe." });
+    if (creado === "tarjeta-ocupada") return void res.status(409).json({ error: "Esa tarjeta ya está registrada." });
+    res.status(201).json(creado);
+  } catch (e) {
+    console.error("ToolNest crear usuario:", e);
+    if (e instanceof SinBucket) return void res.status(503).json({ error: e.message });
+    res.status(502).json({ error: "ToolNest database error" });
+  }
 });
 
 // One GET per ToolNest table, as frontend/src/lib/api.ts expects (/api/<endpoint> is proxied here).
@@ -39,6 +100,8 @@ app.get("/:endpoint", async (req, res, next) => {
   }
 });
 
-app.listen(port, () => {
-  console.log(`Backend listening on http://localhost:${port}`);
+// Only this computer by default; set HOST=0.0.0.0 when the frontend runs on another machine.
+const host = process.env.HOST || "127.0.0.1";
+app.listen(port, host, () => {
+  console.log(`Backend listening on http://${host}:${port}`);
 });

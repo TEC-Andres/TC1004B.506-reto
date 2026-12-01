@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { AgregarUsuario } from "@/components/AgregarUsuario";
+import { AccesoUsuario } from "@/components/AccesoUsuario";
 import { useData } from "@/components/DataProvider";
 import { CajaLink } from "@/components/domain";
 import { Avatar, Badge, Card, Empty, Estado, PageHeader, SearchInput, td, th } from "@/components/ui";
@@ -9,7 +11,8 @@ import { accesosDe, fmtDia, fmtFecha, hace } from "@/lib/derive";
 import type { Usuario } from "@/lib/types";
 
 export default function Usuarios() {
-  const { data } = useData();
+  const { data, sesion, refresh } = useData();
+  const [agregando, setAgregando] = useState(false);
   const [q, setQ] = useState("");
   const [selId, setSelId] = useState<number | null>(data.usuarios[0]?.idUsuario ?? null);
   const lista = data.usuarios.filter((u) => u.nombreDeUsuario.toLowerCase().includes(q.trim().toLowerCase()));
@@ -17,7 +20,23 @@ export default function Usuarios() {
 
   return (
     <>
-      <PageHeader title="Usuarios" subtitle="Personas registradas, sus tarjetas, permisos y herramientas a su cargo." />
+      <PageHeader title="Usuarios" subtitle="Personas registradas, sus tarjetas, permisos y herramientas a su cargo.">
+        {sesion?.rol === "admin" && (
+          <button
+            type="button"
+            onClick={() => setAgregando(true)}
+            className="h-10 rounded-card bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"
+          >
+            Agregar usuario
+          </button>
+        )}
+      </PageHeader>
+      {agregando && (
+        <AgregarUsuario
+          onClose={() => setAgregando(false)}
+          onCreated={(id) => { setSelId(id); setQ(""); refresh(); }}
+        />
+      )}
       <div className="grid gap-6 lg:grid-cols-[18rem_1fr]">
         <Card flush>
           <div className="border-b border-line p-3">
@@ -50,7 +69,7 @@ export default function Usuarios() {
 }
 
 function Detalle({ u }: { u: Usuario }) {
-  const { data, ix, inv } = useData();
+  const { data, ix, inv, sesion } = useData();
   const tarjetas = data.rfid.filter((r) => r.idUsuario === u.idUsuario);
   const ids = new Set(tarjetas.map((t) => t.tarjetaID));
   const equipos = data.equipos.filter((e) => e.idUsuario === u.idUsuario);
@@ -72,6 +91,8 @@ function Detalle({ u }: { u: Usuario }) {
           </div>
         </div>
       </Card>
+
+      {sesion?.rol === "admin" && <AccesoUsuario key={u.idUsuario} u={u} />}
 
       <Card title={`Herramientas a su cargo (${aCargo.length})`} flush>
         {aCargo.length === 0 ? <Empty>No tiene herramientas fuera de las cajas.</Empty> : (

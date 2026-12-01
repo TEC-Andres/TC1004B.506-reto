@@ -10,6 +10,11 @@ export type Objeto = {
   descripcion: string | null;
 };
 
+export type Rol = "admin" | "usuario";
+
+// The signed-in person (GET /sesion).
+export type Sesion = { idUsuario: string | null; nombre: string; rol: Rol; foto: string | null };
+
 // hashContrasena is intentionally absent: the backend must never send it.
 export type Usuario = {
   idUsuario: number;
@@ -18,6 +23,7 @@ export type Usuario = {
   fotoDePerfil: string | null;
   descripcion: string | null;
   sexo: string | null;
+  rol?: Rol; // absent in demo data
 };
 
 export type Equipo = {

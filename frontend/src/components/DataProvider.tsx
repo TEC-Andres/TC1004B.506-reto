@@ -1,9 +1,10 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { loadAll, type Source } from "@/lib/api";
+import { leerSesion, loadAll, SinSesion, type Source } from "@/lib/api";
 import { indexes, inventario, type EstadoHerramienta, type Ix } from "@/lib/derive";
-import type { Data } from "@/lib/types";
+import type { Data, Sesion } from "@/lib/types";
+import { Login } from "./Login";
 
 const REFRESH_MS = 30_000;
 
@@ -12,6 +13,7 @@ type Ctx = {
   ix: Ix;
   inv: EstadoHerramienta[];
   source: Source;
+  sesion: Sesion | null;
   error?: string;
   updatedAt: number;
   refreshing: boolean;
@@ -28,14 +30,25 @@ export function useData() {
 
 // shortcut: loads every table on each refresh; fine for a few boxes, add per-page endpoints if tables grow large.
 export function DataProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<{ data: Data; source: Source; error?: string; updatedAt: number } | null>(null);
+  const [state, setState] = useState<{ data: Data; sesion: Sesion | null; source: Source; error?: string; updatedAt: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [sinSesion, setSinSesion] = useState(false);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    const r = await loadAll();
-    setState({ ...r, updatedAt: Date.now() });
-    setRefreshing(false);
+    try {
+      // who is asking comes first: no session, no data requests
+      const sesion = await leerSesion();
+      const r = await loadAll();
+      setState({ ...r, sesion, updatedAt: Date.now() });
+      setSinSesion(false);
+    } catch (e) {
+      if (!(e instanceof SinSesion)) throw e;
+      setState(null); // drop the data once the session ends
+      setSinSesion(true);
+    } finally {
+      setRefreshing(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -51,6 +64,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return { ...state, ix, inv: inventario(state.data, ix), refreshing, refresh };
   }, [state, refreshing, refresh]);
 
+  if (sinSesion) return <Login onOk={refresh} />;
   if (!value) {
     return (
       <div className="flex flex-1 items-center justify-center p-12 text-ink-muted" role="status">
