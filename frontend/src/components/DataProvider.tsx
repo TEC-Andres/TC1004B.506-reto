@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { leerSesion, loadAll, SinSesion, type Source } from "@/lib/api";
 import { indexes, inventario, type EstadoHerramienta, type Ix } from "@/lib/derive";
 import type { Data, Sesion } from "@/lib/types";
+import { Bienvenida } from "./Bienvenida";
 import { Login } from "./Login";
 
 const REFRESH_MS = 30_000;
@@ -32,16 +33,18 @@ export function useData() {
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<{ data: Data; sesion: Sesion | null; source: Source; error?: string; updatedAt: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [sinSesion, setSinSesion] = useState(false);
+  const [sinSesion, setSinSesion] = useState<boolean | null>(null); // null: not checked yet
+  const [pidiendoLogin, setPidiendoLogin] = useState(false);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
       // who is asking comes first: no session, no data requests
       const sesion = await leerSesion();
+      setSinSesion(false);
+      setPidiendoLogin(false);
       const r = await loadAll();
       setState({ ...r, sesion, updatedAt: Date.now() });
-      setSinSesion(false);
     } catch (e) {
       if (!(e instanceof SinSesion)) throw e;
       setState(null); // drop the data once the session ends
@@ -64,7 +67,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return { ...state, ix, inv: inventario(state.data, ix), refreshing, refresh };
   }, [state, refreshing, refresh]);
 
-  if (sinSesion) return <Login onOk={refresh} />;
+  if (sinSesion !== false) {
+    return pidiendoLogin && sinSesion ? <Login onOk={refresh} /> : <Bienvenida onEntrar={() => setPidiendoLogin(true)} />;
+  }
   if (!value) {
     return (
       <div className="flex flex-1 items-center justify-center p-12 text-ink-muted" role="status">
