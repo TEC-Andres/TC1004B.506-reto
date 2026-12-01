@@ -93,15 +93,6 @@ export async function entrarConContrasena(nombre: string, contrasena: string) {
   await exigir(await enviar("login", { nombre, contrasena }));
 }
 
-export async function pedirTarjeta(nombre: string): Promise<string> {
-  return (await (await exigir(await enviar("login/tarjeta/inicio", { nombre }))).json()).reto;
-}
-
-// false while no matching tap has arrived yet
-export async function entrarConTarjeta(reto: string) {
-  return (await exigir(await enviar("login/tarjeta", { reto }))).status === 204;
-}
-
 export async function cerrarSesion() {
   await exigir(await enviar("logout"));
 }

@@ -32,6 +32,8 @@
   --color-info: #1d5fa8;
   --color-info-bg: #e3effc;
 
+  --color-accent: #f9b90a; /* logo yellow; decoration only, too light for text */
+
   --radius-card: 6px;
   --shadow-card: 0 1px 3px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.04);
 }
@@ -44,4 +46,27 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-brand-500);
   outline-offset: 2px;
+}
+
+/* public pages: faint grid paper and the landing page's two animations */
+.cuadricula {
+  --trazo: color-mix(in srgb, var(--color-line) 60%, transparent);
+  background-color: var(--color-canvas);
+  background-image:
+    linear-gradient(var(--trazo) 1px, transparent 1px),
+    linear-gradient(90deg, var(--trazo) 1px, transparent 1px);
+  background-size: 12px 12px; /* CELDA in lib/rastro.ts */
+}
+
+@keyframes llenar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+/* corner marks: lit, then fading out until its turn comes again */
+@keyframes persecucion {
+  0%, 25% { opacity: 1; }
+  90%, 100% { opacity: 0; }
+}
+@keyframes desfilar {
+  to { transform: translateX(-50%); }
 }
