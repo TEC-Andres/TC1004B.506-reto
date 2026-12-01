@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { DataProvider, useData } from "./DataProvider";
 import { Icon } from "./ui";
+import { UserMenu } from "./UserMenu";
 import { hace } from "@/lib/derive";
 
 const NAV = [
@@ -27,8 +28,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
         Saltar al contenido
       </a>
 
+      <DataProvider>
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-60 bg-sidebar text-white transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-sidebar text-white transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}
       >
         <Link href="/" className="flex h-16 items-center gap-2 px-5 text-lg font-bold" onClick={() => setOpen(false)}>
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-500">
@@ -36,7 +38,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </span>
           ToolNest
         </Link>
-        <nav aria-label="Principal" className="mt-2 px-3">
+        <nav aria-label="Principal" className="mt-2 min-h-0 flex-1 overflow-y-auto px-3">
           <ul className="space-y-1">
             {NAV.map((n) => (
               <li key={n.href}>
@@ -55,17 +57,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
             ))}
           </ul>
         </nav>
+        <UserMenu />
       </aside>
       {open && <button aria-label="Cerrar menú" className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setOpen(false)} />}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <DataProvider>
-          <TopBar onMenu={() => setOpen(true)} />
-          <main id="contenido" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-            {children}
-          </main>
-        </DataProvider>
+        <TopBar onMenu={() => setOpen(true)} />
+        <main id="contenido" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          {children}
+        </main>
       </div>
+      </DataProvider>
     </div>
   );
 }

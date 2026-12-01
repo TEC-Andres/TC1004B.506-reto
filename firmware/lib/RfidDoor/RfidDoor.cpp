@@ -10,39 +10,6 @@ RfidDoor::RfidDoor(uint8_t ssPin, uint8_t rstPin, uint8_t servoPin, YRM100& uhf,
                    LiquidCrystal_I2C& lcd)
     : _reader(ssPin, rstPin), _uhf(uhf), _lcd(lcd), _servoPin(servoPin) {}
 
-// ---------------- Registro de tarjetas ----------------
-
-void RfidDoor::addCard(byte uid0, byte uid1, byte uid2, byte uid3, const char* label) {
-    if (_cardCount >= MAX_CARDS) return;
-
-    HfCard& card = _cards[_cardCount++];
-    card.uid[0] = uid0;
-    card.uid[1] = uid1;
-    card.uid[2] = uid2;
-    card.uid[3] = uid3;
-    card.label = label;
-}
-
-void RfidDoor::addUhfTag(const char* epcHex, const char* label) {
-    if (_uhfTagCount >= MAX_UHF_TAGS) return;
-    _uhfTags[_uhfTagCount++] = {epcHex, label};
-}
-
-const char* RfidDoor::identifyHf(const byte* uid, byte size) const {
-    if (size != 4) return nullptr;
-    for (uint8_t i = 0; i < _cardCount; i++) {
-        if (memcmp(uid, _cards[i].uid, 4) == 0) return _cards[i].label;
-    }
-    return nullptr;
-}
-
-const char* RfidDoor::identifyUhf(const String& epc) const {
-    for (uint8_t i = 0; i < _uhfTagCount; i++) {
-        if (epc.equalsIgnoreCase(_uhfTags[i].epc)) return _uhfTags[i].label;
-    }
-    return nullptr;
-}
-
 // ---------------- Arranque ----------------
 
 void RfidDoor::begin() {
@@ -134,7 +101,7 @@ void RfidDoor::checkUhf() {
         _lastUhfPrint = now;
         Serial.printf("  [UHF] tag nuevo: %s  RSSI %d dBm\n", epc.c_str(), tag.rssi);
 
-        handleDetection("UHF", epc, identifyUhf(epc));
+        handleDetection("UHF", epc, _lookup ? _lookup(tag.epc, tag.epcLength) : nullptr);
     }
 }
 
@@ -149,7 +116,7 @@ void RfidDoor::checkHf() {
     }
     uid.toUpperCase();
 
-    handleDetection("HF", uid, identifyHf(_reader.uid.uidByte, _reader.uid.size));
+    handleDetection("HF", uid, _lookup ? _lookup(_reader.uid.uidByte, _reader.uid.size) : nullptr);
 
     _reader.PICC_HaltA();
     _reader.PCD_StopCrypto1();

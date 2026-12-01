@@ -42,7 +42,8 @@ CREATE TABLE Usuario (
         'femenino',
         'otro',
         'prefiero_no_decir'
-    ) NULL
+    ) NULL,
+    rol ENUM('admin', 'usuario') NOT NULL DEFAULT 'usuario'
 ) ENGINE=InnoDB;
 
 

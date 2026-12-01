@@ -9,6 +9,7 @@
 #     Accesos            1 row per card/tag read (HF and UHF)
 #     EventosInventario  1 row per known UHF tag read
 #     EventosActuadores  1 row per actuator change (on/off), not per sample
+#   The RFID box also uses this file (leerTarjetas) to read its own allowed cards.
 #   Rows are matched to the DB by controladorID in Controladores.identificador (a comma
 #   list, e.g. '2,1' when two boards share one box) and by the
 #   tipoSensor / tipoActuador names below; anything not registered in the DB is skipped
@@ -23,6 +24,7 @@
 #include <MySQL_Connection.h>   // https://github.com/ChuckBell/MySQL_Connector_Arduino
 #include <MySQL_Cursor.h>
 #include "BinarySerialization.h"
+#include "Tarjetas.h"
 #include "secrets.h"   // WIFI_SSID, WIFI_PASSWORD, DB_HOST, DB_PORT, DB_USER, DB_PASSWORD
 
 #ifndef DB_NAME
@@ -56,7 +58,7 @@ struct Nodo {             // one controller
 };
 
 struct Acceso {
-    uint8_t ctrl, uhf, autorizado, nombre;
+    uint8_t ctrl, uhf, autorizado;
     uint32_t t;
     char hex[25];
 };
@@ -170,7 +172,7 @@ inline void registrar(const EstadoNodo &e) {
         if (ventana.nAccesos == MAX_ACCESOS) ventana.perdidos++;
         else {
             Acceso &a = ventana.accesos[ventana.nAccesos++];
-            a = {uint8_t(e.controladorID), uint8_t(e.origenUhf), uint8_t(e.autorizado), uint8_t(e.nombre), t, {}};
+            a = {uint8_t(e.controladorID), uint8_t(e.origenUhf), uint8_t(e.autorizado), t, {}};
             BinarySerialization::tarjetaHex(e, a.hex);
         }
         if (e.autorizado) cambio(e.controladorID, t, ACT_SERVO, "abrir");
@@ -237,10 +239,9 @@ inline void insertarAccesos(const Ventana &v, uint32_t ahora) {
     String q, uhf;
     for (uint8_t i = 0; i < v.nAccesos; i++) {
         const Acceso &a = v.accesos[i];
-        const char *nombre = a.nombre < sizeof NOMBRES / sizeof NOMBRES[0] ? NOMBRES[a.nombre] : "?";
         q += i ? "," : "";
         q += "ROW('" + String(a.ctrl) + "','" + a.hex + "','" + (a.autorizado ? "autorizado" : "denegado") +
-             "','" + (a.uhf ? "UHF: " : "HF: ") + nombre + "',";
+             "','" + (a.uhf ? "UHF" : "HF") + "',";
         edad(q, ahora, a.t);
         q += ")";
         if (a.uhf) {
@@ -252,10 +253,12 @@ inline void insertarAccesos(const Ventana &v, uint32_t ahora) {
     }
     // tarjetaID is a FK to RFID: set only when the card is registered, codigoLeido always.
     ejecutar("INSERT INTO Accesos (accesoID, cajaID, tarjetaID, codigoLeido, resultado, motivo, fechaYHora) "
-             "SELECT UUID(), c.cajaID, r.tarjetaID, v.codigo, v.resultado, v.motivo, NOW() - INTERVAL v.edad SECOND "
-             "FROM (VALUES " + q + ") AS v(ctrl, codigo, resultado, motivo, edad) "
+             "SELECT UUID(), c.cajaID, r.tarjetaID, v.codigo, v.resultado, "
+             "CONCAT(v.origen, ': ', COALESCE(u.nombreDeUsuario, 'Desconocida')), NOW() - INTERVAL v.edad SECOND "
+             "FROM (VALUES " + q + ") AS v(ctrl, codigo, resultado, origen, edad) "
              "JOIN Controladores c ON FIND_IN_SET(v.ctrl, c.identificador) "
-             "LEFT JOIN RFID r ON r.tarjetaID = v.codigo");
+             "LEFT JOIN RFID r ON r.tarjetaID = v.codigo "
+             "LEFT JOIN Usuario u ON u.idUsuario = r.idUsuario");
     if (uhf.length())
         ejecutar("INSERT INTO EventosInventario (eventoInventarioID, sensorID, epcLeido, tipoEvento, fechaYHora) "
                  "SELECT UUID(), s.sensorID, t.epc, 'deteccion', NOW() - INTERVAL v.edad SECOND "
@@ -284,6 +287,51 @@ inline void insertarCambios(const Ventana &v, uint32_t ahora) {
              "JOIN Controladores c ON FIND_IN_SET(v.ctrl, c.identificador) "
              "JOIN Actuadores a ON a.controladorID = c.controladorID AND a.tipoActuador = v.tipo "
              "AND a.estatus = 'Activado'");
+}
+
+// ---------------- Tarjetas autorizadas (las pide la caja RFID) ----------------
+
+// Reads the box's allowed cards. false on any incomplete read, so a bad round never
+// erases the box's list; a successful empty result does (everyone was revoked).
+inline bool leerTarjetas(uint8_t ctrl, Tarjetas::Lista &l) {
+    if (!conectarDB()) return false;
+    // Only the controller number goes into the text. No NULLs: the library can't read them.
+    const String q =
+        "SELECT COALESCE(x.tarjetaID, ''), COALESCE(x.nombre, ''), COALESCE(x.total, 0) "
+        "FROM (SELECT 1) uno LEFT JOIN ("
+        "SELECT r.tarjetaID, u.nombreDeUsuario AS nombre, COUNT(*) OVER () AS total "
+        "FROM Controladores c "
+        "JOIN PermisosAcceso p ON p.cajaID = c.cajaID AND p.tienePermiso "
+        "JOIN RFID r ON r.idUsuario = p.idUsuario AND r.estatus = 'activo' "
+        "JOIN Usuario u ON u.idUsuario = p.idUsuario "
+        "WHERE FIND_IN_SET('" + String(ctrl) + "', c.identificador) "
+        "ORDER BY r.tarjetaID LIMIT " + String(Tarjetas::MAX_TARJETAS) +
+        ") x ON TRUE";
+    MySQL_Cursor cur(&conn);
+    if (!cur.execute(q.c_str()) || !cur.get_columns()) {
+        conn.close();
+        return false;
+    }
+    l = Tarjetas::Lista{};
+    uint16_t filas = 0, total = 0;
+    while (row_values *fila = cur.get_next_row()) {
+        filas++;
+        total = atoi(fila->values[2]);
+        Tarjetas::Tarjeta t{};
+        if (l.n < Tarjetas::MAX_TARJETAS && Tarjetas::desdeHex(fila->values[0], t)) {
+            // the LCD only shows ASCII: one '?' per accented letter
+            uint8_t j = 0;
+            for (const char *c = fila->values[1]; *c && j < Tarjetas::MAX_NOMBRE - 1; c++)
+                if ((*c & 0xC0) != 0x80) t.nombre[j++] = (*c & 0x80) ? '?' : *c;
+            l.tarjetas[l.n++] = t;
+        }
+    }
+    if (total > Tarjetas::MAX_TARJETAS)
+        Serial.printf("[SQL] caja %u: %u tarjetas, solo caben %u\n", ctrl, total, Tarjetas::MAX_TARJETAS);
+    const uint16_t esperadas = total == 0 ? 1 : total < Tarjetas::MAX_TARJETAS ? total : Tarjetas::MAX_TARJETAS;
+    if (filas == esperadas) return true;
+    conn.close();
+    return false;
 }
 
 // Call from loop() (it blocks on the network; recurrent tasks keep running in its yields).
