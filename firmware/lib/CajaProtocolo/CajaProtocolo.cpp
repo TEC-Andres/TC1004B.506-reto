@@ -51,7 +51,8 @@ bool begin() {
 }
 
 bool enviar(const Mensaje &m) {
-    return esp_now_send(BROADCAST, reinterpret_cast<const uint8_t *>(&m), TAM) == 0;
+    Mensaje copia = m;   // esp_now_send pide un puntero no const
+    return esp_now_send(BROADCAST, reinterpret_cast<uint8_t *>(&copia), TAM) == 0;
 }
 
 bool recibir(Mensaje &m) {

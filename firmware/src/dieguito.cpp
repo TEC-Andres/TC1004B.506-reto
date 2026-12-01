@@ -51,7 +51,8 @@ const unsigned long INTERVALO_ENVIO = 500;    // estado de 128 bits al master
 const unsigned long FEEDBACK_MS = 3000;       // LED verde / azul tras leer una tarjeta
 const unsigned long ASENTAR_LDR_MS = 150;     // tras apagar el LED, esperar antes de medir la luz
 const unsigned long PAUSA_MELODIA_MS = 5000;  // silencio entre repeticiones de la melodia
-const unsigned long MEDIO_CICLO_SIRENA = 250;
+const unsigned long MEDIO_CICLO_SIRENA = 250;   // el LED cambia azul/rojo cada tanto
+const unsigned long SONIDO_SIRENA_MS = 150;     // de cada medio ciclo, cuanto suena (el resto descansa)
 const unsigned long MEDIO_CICLO_PITIDO = 150;
 
 // ========================================
@@ -251,9 +252,13 @@ void actualizarAlarma(unsigned long ahora) {
   const int8_t fase = ((ahora - modoDesde) / medio) % 2;
 
   if (modo == M_INTRUSION) {
-    digitalWrite(BUZZER_ACTIVO, HIGH);
-    if (fase != faseAnterior) {
-      colorRGB(fase == 0, false, fase == 1);   // rojo / azul
+    // gui-gui-gui: en cada medio ciclo suena SONIDO_SIRENA_MS y descansa el resto.
+    const bool suena = (ahora - modoDesde) % medio < SONIDO_SIRENA_MS;
+    digitalWrite(BUZZER_ACTIVO, suena ? HIGH : LOW);
+    if (fase != faseAnterior) colorRGB(fase == 0, false, fase == 1);   // rojo / azul
+    if (!suena) {
+      if (pasivoSonando) sonar(0);
+    } else if (fase != faseAnterior || !pasivoSonando) {
       sonar(fase == 0 ? 900 : 1400);
     }
   } else {   // M_TIEMPO: pi-pi-pi-pi
