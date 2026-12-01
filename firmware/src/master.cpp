@@ -11,6 +11,7 @@
 #include <espnow.h>
 #include <Schedule.h>
 #include "BinarySerialization.h"
+#include "CajaProtocolo.h"
 #include "Tarjetas.h"
 #include "helperSQL.h"
 
@@ -53,6 +54,7 @@ Slave slaves[MAX_SLAVES];
 uint8_t slaveCount = 0;
 
 void onRecv(uint8_t *mac, uint8_t *data, uint8_t len) {
+    if (len == CajaProtocolo::TAM) return;   // mensajes directos entre nodos (no son para la base de datos)
     uint8_t next = (head + 1) % QSIZE;
     bool textPacket = len > offsetof(Packet, data) && len <= sizeof(Packet);
     if ((len != BINARY_LEN && !textPacket) || next == tail) {
