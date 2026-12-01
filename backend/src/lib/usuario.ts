@@ -30,7 +30,7 @@ export function validarUsuario(body: unknown) {
   if (typeof tarjetaID !== "string" || !/^([0-9A-Fa-f]{8}|[0-9A-Fa-f]{24})$/.test(tarjetaID)) return { error: "Tarjeta RFID inválida." };
   if (typeof equipoID !== "string" || !/^[0-9a-fA-F-]{36}$/.test(equipoID)) return { error: "Selecciona un equipo." };
   if (!ROLES.includes(rol as Rol)) return { error: "Selecciona un rol." };
-  // optional for "usuario" (they can sign in with their card); an admin can only act with a password
+  // optional for "usuario" (without one they only open boxes); an admin needs it to sign in
   const clave = contrasena === undefined || contrasena === "" ? undefined : contrasena;
   if (clave === undefined ? rol === "admin" : !contrasenaValida(clave)) {
     return { error: `${REGLA_CONTRASENA} Es obligatoria para admin.` };

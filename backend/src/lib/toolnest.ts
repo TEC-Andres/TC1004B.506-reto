@@ -103,7 +103,7 @@ export async function crearUsuario(
   try {
     db = await pool.getConnection();
     await db.beginTransaction();
-    // Without a password: a random hash that nothing can match (card sign-in only).
+    // Without a password: a random hash that nothing can match (box access only).
     const hash = contrasena ? await hashContrasena(idUsuario, contrasena) : randomBytes(32);
     await db.query(
       "INSERT INTO Usuario (idUsuario, nombreDeUsuario, hashContrasena, fotoDePerfil, rol) VALUES (?, ?, ?, ?, ?)",
@@ -141,16 +141,6 @@ export const cuentas: Cuentas = {
     // COALESCE keeps the columns that aren't being changed
     await consultar("UPDATE Usuario SET rol = COALESCE(?, rol), hashContrasena = COALESCE(?, hashContrasena) WHERE idUsuario = ?", [rol ?? null, hash ?? null, id]);
   },
-  porTarjeta: async (nombre, desde) =>
-    (await consultar<CuentaConHash>(
-      `${SQL_CUENTA} FROM Accesos a
-       JOIN RFID r ON r.tarjetaID = a.tarjetaID AND r.estatus = 'activo'
-       JOIN Usuario u ON u.idUsuario = r.idUsuario
-       WHERE a.fechaYHora >= FROM_UNIXTIME(?) AND a.motivo LIKE 'HF:%' AND u.nombreDeUsuario = ?
-       LIMIT 1`,
-      [desde, nombre],
-    ))[0] ?? null,
-  ahora: async () => Number((await consultar<{ t: number }>("SELECT UNIX_TIMESTAMP() AS t", []))[0].t),
 };
 
 // For the `npm run admin` script.

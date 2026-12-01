@@ -67,8 +67,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return { ...state, ix, inv: inventario(state.data, ix), refreshing, refresh };
   }, [state, refreshing, refresh]);
 
-  if (sinSesion !== false) {
-    return pidiendoLogin && sinSesion ? <Login onOk={refresh} /> : <Bienvenida onEntrar={() => setPidiendoLogin(true)} />;
+  // only on a confirmed missing session: while still checking, a signed-in user must not see the landing page
+  if (sinSesion) {
+    return pidiendoLogin ? <Login onOk={refresh} /> : <Bienvenida onEntrar={() => setPidiendoLogin(true)} />;
   }
   if (!value) {
     return (

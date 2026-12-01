@@ -18,8 +18,6 @@ app.get("/health", (_req, res) => {
 });
 
 app.post("/login", express.json(), sesion.conContrasena);
-app.post("/login/tarjeta/inicio", express.json(), sesion.pedirTarjeta);
-app.post("/login/tarjeta", express.json(), sesion.conTarjeta);
 app.post("/logout", sesion.salir);
 
 // Everything below, reading included, needs a session. Writing also needs the admin role,

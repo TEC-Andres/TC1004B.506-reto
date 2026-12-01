@@ -41,13 +41,11 @@ async function montar() {
   for (const [id, nombre, rol] of [["id-ana", "Ana", "admin"], ["id-beto", "Beto", "usuario"]] as [string, string, Rol][]) {
     base.set(id, { idUsuario: id, nombre, rol, foto: null, hash: await hashContrasena(id, "secreta123") });
   }
-  const estado = { toque: null as string | null, consultas: 0 };
+  const estado = { consultas: 0 };
   const copia = (id: string | null) => (id && base.has(id) ? { ...base.get(id)! } : null);
   const r = rutas({
     porNombre: async (n) => [...base.values()].filter((c) => c.nombre === n),
     porId: async (id) => (estado.consultas++, copia(id)),
-    porTarjeta: async () => copia(estado.toque),
-    ahora: async () => 1000,
     guardar: async (id, { rol, hash }) => {
       const c = base.get(id)!;
       base.set(id, { ...c, rol: rol ?? c.rol, hash: hash ?? c.hash });
@@ -119,15 +117,7 @@ test("sesión y roles", async () => {
   const borrada = await con(login.cookie);
   assert.deepEqual([borrada.estado, borrada.siguio], [401, false]);
 
-  // card: waits for the tap, never admin, and the challenge is not a session
   base.set("id-ana", { idUsuario: "id-ana", nombre: "Ana", rol: "admin", foto: null, hash: await hashContrasena("id-ana", "secreta123") });
-  const { reto } = (await llamar(r.pedirTarjeta, { body: { nombre: "Ana" } })).json;
-  assert.equal((await llamar(r.conTarjeta, { body: { reto } })).estado, 202);
-  assert.equal((await llamar(r.conTarjeta, { body: { reto: "falso.reto" } })).estado, 401);
-  assert.equal((await con(`toolnest_sesion=${reto}`)).estado, 401);
-  estado.toque = "id-ana";
-  const tarjeta = await llamar(r.conTarjeta, { body: { reto } });
-  assert.equal((await con(tarjeta.cookie)).locals.sesion.rol, "usuario");
 
   // lockout after repeated failures, even with the right password afterwards
   for (let i = 0; i < 5; i++) await entrar("Ana", "mala");

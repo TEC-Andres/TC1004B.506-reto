@@ -22,13 +22,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
+  // readable without a session, and without the dashboard around them
+  if (pathname === "/terms" || pathname === "/privacy") return <>{children}</>;
+
   return (
     <div className="flex min-h-screen">
+      <DataProvider>
+      {/* inside the provider: the landing page has its own skip link, in English */}
       <a href="#contenido" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-3">
         Saltar al contenido
       </a>
-
-      <DataProvider>
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-sidebar text-white transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}
       >

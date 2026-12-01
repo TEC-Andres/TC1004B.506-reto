@@ -1,4 +1,4 @@
-// Sign in with name + password, or name + card tap on a box. The session is a signed,
+// Sign in with name + password. The session is a signed,
 // expiring, HttpOnly cookie that only says who you are: the role is read from the database
 // on every request. Roles: "admin" can write, "usuario" can only read.
 // Scripts can send ADMIN_API_KEY in the x-admin-key header; it also signs the cookies.
@@ -15,9 +15,6 @@ export type CuentaConHash = Cuenta & { hash: Buffer };
 export type Cuentas = {
   porNombre(nombre: string): Promise<CuentaConHash[]>;
   porId(idUsuario: string): Promise<CuentaConHash | null>;
-  // owner of an active card tapped on a box since `desde` (database UNIX time), if named `nombre`
-  porTarjeta(nombre: string, desde: number): Promise<CuentaConHash | null>;
-  ahora(): Promise<number>;
   guardar(idUsuario: string, cambios: { rol?: Rol; hash?: Buffer }): Promise<void>;
 };
 
@@ -27,7 +24,6 @@ export const REGLA_CONTRASENA = "La contraseña debe tener entre 8 y 128 caracte
 const MINIMO = 16; // long enough that guessing the key is hopeless
 const COOKIE = "toolnest_sesion";
 const SESION_MS = 12 * 60 * 60 * 1000;
-const RETO_MS = 90 * 1000; // time to walk to the box and tap
 const FALLOS_MAXIMOS = 5;
 const BLOQUEO_MS = 15 * 60 * 1000;
 
@@ -42,17 +38,17 @@ export function hashContrasena(idUsuario: string, contrasena: string) {
 const sha = (s: string) => createHash("sha256").update(s).digest();
 const igual = (a: string, b: string) => timingSafeEqual(sha(a), sha(b));
 
-// `tipo` is signed too, so a card challenge can never be used as a session.
-const mac = (clave: string, tipo: string, cuerpo: string) => createHmac("sha256", clave).update(`${tipo}.${cuerpo}`).digest("base64url");
+// The version is signed too: raise it to end every session when the cookie's meaning changes.
+const mac = (clave: string, cuerpo: string) => createHmac("sha256", clave).update(`sesion-v2.${cuerpo}`).digest("base64url");
 
-function firmar(clave: string, tipo: string, datos: object, duracion: number) {
+function firmar(clave: string, datos: object, duracion: number) {
   const cuerpo = Buffer.from(JSON.stringify({ ...datos, vence: Date.now() + duracion })).toString("base64url");
-  return `${cuerpo}.${mac(clave, tipo, cuerpo)}`;
+  return `${cuerpo}.${mac(clave, cuerpo)}`;
 }
 
-function abrir<T>(clave: string, tipo: string, token: unknown): T | null {
+function abrir<T>(clave: string, token: unknown): T | null {
   const [cuerpo, firma] = typeof token === "string" ? token.split(".") : [];
-  if (!cuerpo || !firma || !igual(firma, mac(clave, tipo, cuerpo))) return null;
+  if (!cuerpo || !firma || !igual(firma, mac(clave, cuerpo))) return null;
   const datos = JSON.parse(Buffer.from(cuerpo, "base64url").toString());
   return datos.vence > Date.now() ? (datos as T) : null;
 }
@@ -66,16 +62,16 @@ function claveConfigurada(res: Response) {
 }
 
 // What the cookie holds. `huella` changes with the password, so changing it ends other sessions.
-type Token = { idUsuario: string; huella: string; tarjeta: boolean };
+type Token = { idUsuario: string; huella: string };
 // What a request knows after looking the user up. idUsuario null: the admin key, not a person.
-type Sesion = { idUsuario: string | null; rol: Rol; cuenta: Cuenta; tarjeta: boolean };
+type Sesion = { idUsuario: string | null; rol: Rol; cuenta: Cuenta };
 
 const huella = (hash: Buffer) => sha(hash.toString("hex")).toString("hex").slice(0, 16);
 const publica = ({ idUsuario, nombre, rol, foto }: Cuenta): Cuenta => ({ idUsuario, nombre, rol, foto });
 
-function abrirSesion(req: Request, res: Response, clave: string, cuenta: CuentaConHash, tarjeta: boolean) {
-  const token: Token = { idUsuario: cuenta.idUsuario, huella: huella(cuenta.hash), tarjeta };
-  res.cookie(COOKIE, firmar(clave, "sesion", token, SESION_MS), {
+function abrirSesion(req: Request, res: Response, clave: string, cuenta: CuentaConHash) {
+  const token: Token = { idUsuario: cuenta.idUsuario, huella: huella(cuenta.hash) };
+  res.cookie(COOKIE, firmar(clave, token, SESION_MS), {
     httpOnly: true, // page scripts can't read it
     sameSite: "strict", // other sites can't use it
     secure: req.get("x-forwarded-proto") === "https",
@@ -138,17 +134,15 @@ export function rutas(cuentas: Cuentas) {
       const enviada = req.get("x-admin-key");
       if (enviada !== undefined && igual(enviada, clave)) {
         const cuenta: Cuenta = { idUsuario: "", nombre: "Clave de administrador", rol: "admin", foto: null };
-        sesion = { idUsuario: null, rol: "admin", cuenta, tarjeta: false };
+        sesion = { idUsuario: null, rol: "admin", cuenta };
       } else {
         const cookie = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w.-]+)`).exec(req.get("cookie") ?? "")?.[1];
-        const token = abrir<Token>(clave, "sesion", cookie);
+        const token = abrir<Token>(clave, cookie);
         const cuenta = token && (await buscar(token.idUsuario));
         if (!token || !cuenta || !igual(token.huella, huella(cuenta.hash))) {
           return void res.status(401).json({ error: "Inicia sesión." });
         }
-        // a card alone never gives admin rights
-        const rol = token.tarjeta ? "usuario" : cuenta.rol;
-        sesion = { idUsuario: cuenta.idUsuario, rol, cuenta: { ...publica(cuenta), rol }, tarjeta: token.tarjeta };
+        sesion = { idUsuario: cuenta.idUsuario, rol: cuenta.rol, cuenta: publica(cuenta) };
       }
     })(req, res, next);
     if (!sesion) return;
@@ -163,22 +157,7 @@ export function rutas(cuentas: Cuentas) {
     const cuenta = await comprobar(await cuentas.porNombre(nombre.trim()), contrasena);
     if (cuenta === "bloqueado") return bloqueado(res);
     if (!cuenta) return malas();
-    abrirSesion(req, res, clave, cuenta, false);
-  });
-
-  const pedirTarjeta = intentar(async (req, res, clave) => {
-    const nombre = typeof req.body?.nombre === "string" ? req.body.nombre.trim() : "";
-    if (!nombre) return void res.status(400).json({ error: "Escribe tu nombre." });
-    res.json({ reto: firmar(clave, "tarjeta", { nombre, desde: await cuentas.ahora() }, RETO_MS) });
-  });
-
-  // Anyone could be waiting for the next tap, so the card must belong to the typed name.
-  const conTarjeta = intentar(async (req, res, clave) => {
-    const reto = abrir<{ nombre: string; desde: number }>(clave, "tarjeta", req.body?.reto);
-    if (!reto) return void res.status(401).json({ error: "Se acabó el tiempo. Intenta de nuevo." });
-    const cuenta = await cuentas.porTarjeta(reto.nombre, reto.desde);
-    if (!cuenta) return void res.sendStatus(202); // keep waiting
-    abrirSesion(req, res, clave, cuenta, true);
+    abrirSesion(req, res, clave, cuenta);
   });
 
   const salir: RequestHandler = (_req, res) => void res.clearCookie(COOKIE).sendStatus(204);
@@ -190,14 +169,14 @@ export function rutas(cuentas: Cuentas) {
 
   const soloAdmin: RequestHandler = (_req, res, next) => {
     if ((res.locals.sesion as Sesion).rol !== "admin") {
-      return void res.status(403).json({ error: "Solo un admin puede hacer esto. Entra con tu contraseña." });
+      return void res.status(403).json({ error: "Solo un admin puede hacer esto." });
     }
     next();
   };
 
-  // Own password: the current one is required even with a session (an open browser, a card tap).
+  // Own password: the current one is required even with a session (someone else's open browser).
   const cambiarContrasena = intentar(async (req, res, clave) => {
-    const { idUsuario, tarjeta } = res.locals.sesion as Sesion;
+    const { idUsuario } = res.locals.sesion as Sesion;
     const { actual, nueva } = req.body ?? {};
     if (!contrasenaValida(nueva)) return void res.status(400).json({ error: REGLA_CONTRASENA });
     const yo = idUsuario ? await cuentas.porId(idUsuario) : null;
@@ -207,7 +186,7 @@ export function rutas(cuentas: Cuentas) {
     if (!correcta) return void res.status(400).json({ error: "La contraseña actual no es correcta." });
     const hash = await hashContrasena(correcta.idUsuario, nueva);
     await cuentas.guardar(correcta.idUsuario, { hash });
-    abrirSesion(req, res, clave, { ...correcta, hash }, tarjeta); // this browser stays signed in
+    abrirSesion(req, res, clave, { ...correcta, hash }); // this browser stays signed in
   });
 
   // Admins set someone's role and, optionally, a new password for them.
@@ -229,5 +208,5 @@ export function rutas(cuentas: Cuentas) {
     res.sendStatus(204);
   });
 
-  return { conContrasena, pedirTarjeta, conTarjeta, salir, requiereSesion, quienSoy, soloAdmin, cambiarContrasena, cambiarAcceso };
+  return { conContrasena, salir, requiereSesion, quienSoy, soloAdmin, cambiarContrasena, cambiarAcceso };
 }

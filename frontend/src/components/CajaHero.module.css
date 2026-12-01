@@ -1,0 +1,92 @@
+/* The ToolNest toolbox, drawn with CSS 3D transforms. --u scales the whole box. */
+.escena {
+  --u: min(1px, 0.22vw);
+  --w: calc(300 * var(--u));
+  --h: calc(160 * var(--u));
+  --d: calc(180 * var(--u));
+  display: grid;
+  place-items: center;
+  height: calc(440 * var(--u));
+  perspective: calc(1100 * var(--u));
+}
+
+.caja {
+  position: relative;
+  width: var(--w);
+  height: var(--h);
+  margin-top: calc(110 * var(--u));
+  transform-style: preserve-3d;
+  transform: rotateX(-20deg) rotateY(-30deg);
+}
+
+.cara,
+.tapa {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #f9b90a;
+  border-radius: calc(8 * var(--u));
+  background: #2b2e31;
+}
+
+.frente,
+.atras { inset: 0; }
+.frente { transform: translateZ(calc(var(--d) / 2)); }
+.atras { transform: rotateY(180deg) translateZ(calc(var(--d) / 2)); }
+.frente img { width: 78%; height: auto; }
+
+.lado {
+  top: 0;
+  left: calc((var(--w) - var(--d)) / 2);
+  width: var(--d);
+  height: var(--h);
+}
+.derecha { transform: rotateY(90deg) translateZ(calc(var(--w) / 2)); }
+.izquierda { transform: rotateY(-90deg) translateZ(calc(var(--w) / 2)); }
+.lado img { width: 40%; height: auto; }
+
+.fondo {
+  top: calc((var(--h) - var(--d)) / 2);
+  left: 0;
+  width: var(--w);
+  height: var(--d);
+  background: #f9b90a;
+  transform: rotateX(-90deg) translateZ(calc(var(--h) / 2));
+}
+
+/* hinged on the back top edge: -90deg is closed. The static pose (reduced motion) is open. */
+.tapa {
+  top: calc(-1 * var(--d));
+  left: 0;
+  width: var(--w);
+  height: var(--d);
+  transform-origin: bottom;
+  transform: translateZ(calc(var(--d) / -2)) rotateX(-15deg);
+  animation: abrir 1.4s ease-out 0.4s backwards; /* opens once, then rests */
+}
+.tapa img { width: 30%; height: auto; }
+
+.etiqueta {
+  position: absolute;
+  top: calc(-70 * var(--u));
+  left: calc(50% - 22 * var(--u));
+  width: calc(44 * var(--u));
+  height: auto;
+  filter: drop-shadow(0 2px 4px #1f293340);
+  animation: flotar 1s ease-out 1.2s backwards;
+}
+.etiqueta:nth-of-type(2) { translate: calc(-85 * var(--u)) calc(30 * var(--u)); scale: 0.7; }
+.etiqueta:nth-of-type(3) { translate: calc(85 * var(--u)) calc(15 * var(--u)); scale: 0.8; }
+
+@keyframes abrir {
+  from { transform: translateZ(calc(var(--d) / -2)) rotateX(-90deg); }
+}
+@keyframes flotar {
+  from { opacity: 0; transform: translateY(calc(70 * var(--u))); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tapa,
+  .etiqueta { animation: none; }
+}

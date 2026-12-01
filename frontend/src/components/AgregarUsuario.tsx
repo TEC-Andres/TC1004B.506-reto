@@ -126,7 +126,7 @@ export function AgregarUsuario({ onClose, onCreated }: { onClose: () => void; on
         </label>
 
         <label className="block text-sm font-medium">
-          Contraseña {rol === "usuario" && <span className="font-normal text-ink-muted">(opcional)</span>}
+          Contraseña {rol === "usuario" && <span className="font-normal text-ink-muted">(opcional; sin ella no puede entrar a esta página)</span>}
           <input type="password" value={contrasena} onChange={(e) => setContrasena(e.target.value)} minLength={8} maxLength={128} required={rol === "admin"} autoComplete="new-password" className={campo} />
         </label>
 

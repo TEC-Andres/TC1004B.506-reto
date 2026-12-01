@@ -7,7 +7,8 @@ const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: { default: "ToolNest", template: "%s · ToolNest" },
-  description: "Panel de control de las cajas inteligentes ToolNest: contenido, accesos y sensores.",
+  description: "Smart toolboxes that know what is inside, who opened them and what is missing.",
+  icons: { icon: "/favicon.svg" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
