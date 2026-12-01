@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { useData } from "@/components/DataProvider";
-import { ActividadList, CajaFlags, CajaLink } from "@/components/domain";
+import { ActividadList, CajaFlags, CajaLink, Ubicacion } from "@/components/domain";
 import { Card, Empty, PageHeader, Stat, Stats, td, th } from "@/components/ui";
 import { actividad, enUltimas, hace, resumenCaja } from "@/lib/derive";
 
@@ -45,7 +45,7 @@ export default function Resumen() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-semibold text-ink">{c.nombreDeCaja}</h3>
-                  <p className="text-xs text-ink-muted">{c.localizacionAproximada ?? "Sin ubicación"}</p>
+                  <p className="text-xs text-ink-muted"><Ubicacion valor={c.localizacionAproximada} /></p>
                 </div>
                 <span className="text-xs text-ink-muted">{ix.equipo.get(c.equipoID)?.nombreDeEquipo}</span>
               </div>

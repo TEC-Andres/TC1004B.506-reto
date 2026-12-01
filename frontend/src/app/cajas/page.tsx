@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useData } from "@/components/DataProvider";
-import { CajaFlags } from "@/components/domain";
+import { CajaFlags, Ubicacion } from "@/components/domain";
 import { Card, Empty, PageHeader, td, th } from "@/components/ui";
 import { controladorDe, resumenCaja } from "@/lib/derive";
 
@@ -26,7 +26,7 @@ export default function Cajas() {
                     <tr key={c.cajaID} className="hover:bg-canvas/60">
                       <td className={td}>
                         <Link href={`/cajas/${c.cajaID}`} className="font-medium text-brand-600 hover:underline">{c.nombreDeCaja}</Link>
-                        <p className="text-xs text-ink-muted">{c.localizacionAproximada ?? "Sin ubicación"}</p>
+                        <p className="text-xs text-ink-muted"><Ubicacion valor={c.localizacionAproximada} /></p>
                       </td>
                       <td className={td}>{ix.equipo.get(c.equipoID)?.nombreDeEquipo ?? "—"}</td>
                       <td className={td}>{r.dentro} dentro · {r.fuera} fuera</td>

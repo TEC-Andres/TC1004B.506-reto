@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo } from "react";
 import { useData } from "@/components/DataProvider";
-import { ActividadList, CajaFlags, EstadoHerramientaBadge } from "@/components/domain";
+import { ActividadPaginada, CajaFlags, EstadoHerramientaBadge, Ubicacion } from "@/components/domain";
 import { Sparkline } from "@/components/Sparkline";
 import { Badge, Card, Empty, Estado, Icon, PageHeader, td, th } from "@/components/ui";
 import { accesosDe, actividad, controladorDe, fmtDia, fmtFecha, hace, lecturasDe } from "@/lib/derive";
@@ -38,12 +38,15 @@ export default function CajaDetalle() {
       <Link href="/cajas" className="mb-3 inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink">
         <Icon name="back" className="h-4 w-4" /> Cajas
       </Link>
-      <PageHeader title={caja.nombreDeCaja} subtitle={`${caja.localizacionAproximada ?? "Sin ubicación"} · ${ix.equipo.get(caja.equipoID)?.nombreDeEquipo ?? "Sin equipo"}`}>
+      <PageHeader title={caja.nombreDeCaja} subtitle={ix.equipo.get(caja.equipoID)?.nombreDeEquipo ?? "Sin equipo"}>
         <CajaFlags caja={caja} />
       </PageHeader>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          <Card title="Ubicación aproximada">
+            <p className="text-sm font-medium"><Ubicacion valor={caja.localizacionAproximada} vacio="Sin ubicación registrada" /></p>
+          </Card>
           <Card title={`Contenido (${contenido.filter((h) => h.dentro).length} en caja)`} flush>
             {contenido.length === 0 ? <Empty>El lector no ha registrado herramientas en esta caja.</Empty> : (
               <div className="overflow-x-auto">
@@ -91,7 +94,7 @@ export default function CajaDetalle() {
           </Card>
 
           <Card title="Actividad de la caja" flush>
-            <ActividadList items={feed.slice(0, 15)} ix={ix} showCaja={false} />
+            <ActividadPaginada items={feed} ix={ix} showCaja={false} />
           </Card>
         </div>
 

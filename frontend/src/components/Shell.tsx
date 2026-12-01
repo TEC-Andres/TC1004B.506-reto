@@ -74,7 +74,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function TopBar({ onMenu }: { onMenu: () => void }) {
-  const { source, error, updatedAt, refresh, refreshing } = useData();
+  const { data, source, error, refresh, refreshing } = useData();
+  // Newest box reading, not the last page fetch (that is always "justo ahora").
+  const ultima = data.lecturas.reduce((m, l) => (l.fechaYHora > m ? l.fechaYHora : m), "");
   return (
     <>
       <header className="flex h-16 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
@@ -85,7 +87,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${source === "live" ? "bg-ok" : "bg-warn"}`} />
           {source === "live" ? "Conectado a la base de datos" : "Modo demostración"}
         </span>
-        <span className="ml-auto hidden text-xs text-ink-muted sm:inline">Actualizado {hace(new Date(updatedAt).toISOString())}</span>
+        <span className="ml-auto hidden text-xs text-ink-muted sm:inline">Última lectura: {ultima ? hace(ultima) : "—"}</span>
         <button
           onClick={refresh}
           disabled={refreshing}
