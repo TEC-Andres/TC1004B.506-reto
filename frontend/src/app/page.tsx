@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { useData } from "@/components/DataProvider";
-import { ActividadList, CajaFlags, CajaLink } from "@/components/domain";
-import { Card, Empty, PageHeader, Stat, td, th } from "@/components/ui";
+import { ActividadList, CajaFlags, CajaLink, Ubicacion } from "@/components/domain";
+import { Card, Empty, PageHeader, Stat, Stats, td, th } from "@/components/ui";
 import { actividad, enUltimas, hace, resumenCaja } from "@/lib/derive";
 
 export default function Resumen() {
@@ -20,12 +20,12 @@ export default function Resumen() {
     <>
       <PageHeader title="Resumen" subtitle="Estado actual de las cajas y herramientas ToolNest." />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Cajas" value={data.cajas.length} hint={`${data.cajas.filter((c) => c.estaBloqueada).length} bloqueadas`} />
-        <Stat label="Herramientas en caja" value={dentro} hint={`de ${inv.length} etiquetas registradas`} tono="ok" />
-        <Stat label="Herramientas fuera" value={fuera.length} tono={fuera.length ? "warn" : "ok"} hint="Retiradas de su caja" />
-        <Stat label="Accesos denegados" value={denegados} tono={denegados ? "bad" : "ok"} hint="Últimas 24 h" />
-      </div>
+      <Stats className="grid-cols-2 lg:grid-cols-4">
+        <Stat href="/cajas" label="Cajas" color="azul" value={data.cajas.length} hint={`${data.cajas.filter((c) => c.estaBloqueada).length} bloqueadas`} />
+        <Stat href="/herramientas?estado=dentro" label="Herramientas en caja" value={dentro} hint={`de ${inv.length} etiquetas registradas`} color="verde" />
+        <Stat href="/herramientas?estado=fuera" label="Herramientas fuera" value={fuera.length} color="naranja" hint="Retiradas de su caja" />
+        <Stat label="Accesos denegados" value={denegados} color="rojo" hint="Últimas 24 h" href="/actividad" />
+      </Stats>
 
       {alarmas.length > 0 && (
         <div role="alert" className="mt-6 rounded-card border border-bad/30 bg-bad-bg px-5 py-3 text-sm text-bad">
@@ -45,7 +45,7 @@ export default function Resumen() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-semibold text-ink">{c.nombreDeCaja}</h3>
-                  <p className="text-xs text-ink-muted">{c.localizacionAproximada ?? "Sin ubicación"}</p>
+                  <p className="text-xs text-ink-muted"><Ubicacion valor={c.localizacionAproximada} /></p>
                 </div>
                 <span className="text-xs text-ink-muted">{ix.equipo.get(c.equipoID)?.nombreDeEquipo}</span>
               </div>

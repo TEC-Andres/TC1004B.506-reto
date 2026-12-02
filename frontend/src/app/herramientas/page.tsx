@@ -1,49 +1,35 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useData } from "@/components/DataProvider";
+import { BusquedaFiltros, CHIPS_HERRAMIENTAS, filtrosHerramientas } from "@/components/BusquedaActividad";
 import { CajaLink, EstadoHerramientaBadge } from "@/components/domain";
-import { Card, Empty, PageHeader, SearchInput, Select, td, th } from "@/components/ui";
-import { eventosDeEpc, fmtDia, fmtFecha, hace, type EstadoHerramienta } from "@/lib/derive";
+import { Card, Empty, PageHeader, td, th } from "@/components/ui";
+import { eventosDeEpc, filtrarHerramientas, fmtDia, fmtFecha, hace, type EstadoHerramienta } from "@/lib/derive";
 
 export default function Page() {
   return <Suspense><Herramientas /></Suspense>;
 }
 
-const ESTADOS: [string, string][] = [["todas", "Todos los estados"], ["dentro", "En caja"], ["fuera", "Fuera"], ["sin", "Sin lecturas"]];
+// Dashboard links use ?estado=dentro|fuera|sin; they become a search qualifier.
+const ESTADO_A_FILTRO: Record<string, string> = { dentro: "status:in", fuera: "status:out", sin: "status:unread" };
 
 function Herramientas() {
   const params = useSearchParams();
   const { data, ix, inv } = useData();
-  const [q, setQ] = useState("");
-  const [estado, setEstado] = useState(params.get("estado") ?? "todas");
-  const [caja, setCaja] = useState("todas");
+  const [q, setQ] = useState(ESTADO_A_FILTRO[params.get("estado") ?? ""] ?? "");
   const [epc, setEpc] = useState(params.get("epc"));
 
-  const needle = q.trim().toLowerCase();
-  const rows = inv.filter((h) => {
-    const o = h.objeto;
-    const text = `${o?.nombreDeObjeto} ${o?.categoria} ${o?.fabricante} ${h.etiqueta.epc}`.toLowerCase();
-    if (needle && !text.includes(needle)) return false;
-    if (estado === "dentro" && h.dentro !== true) return false;
-    if (estado === "fuera" && h.dentro !== false) return false;
-    if (estado === "sin" && h.dentro !== null) return false;
-    if (caja !== "todas" && String(h.cajaID) !== caja) return false;
-    return true;
-  });
+  const rows = useMemo(() => filtrarHerramientas(inv, q, ix), [inv, q, ix]);
+  const filtros = useMemo(() => filtrosHerramientas(inv, data), [inv, data]);
   const sel = inv.find((h) => h.etiqueta.epc === epc) ?? null;
 
   return (
     <>
-      <PageHeader title="Herramientas" subtitle="Catálogo de objetos con etiqueta RFID UHF y dónde está cada uno.">
-        <div className="flex flex-wrap gap-2">
-          <SearchInput value={q} onChange={setQ} label="Buscar herramienta" placeholder="Buscar herramienta, marca o EPC…" />
-          <Select value={estado} onChange={setEstado} label="Filtrar por estado" options={ESTADOS} />
-          <Select value={caja} onChange={setCaja} label="Filtrar por caja"
-            options={[["todas", "Todas las cajas"], ...data.cajas.map((c): [string, string] => [String(c.cajaID), c.nombreDeCaja])]} />
-        </div>
-      </PageHeader>
+      <PageHeader title="Herramientas" subtitle="Catálogo de objetos con etiqueta RFID UHF y dónde está cada uno." />
+      <BusquedaFiltros value={q} onChange={setQ} filtros={filtros} chips={CHIPS_HERRAMIENTAS} label="Buscar herramientas"
+        placeholder="Buscar herramientas… status:out category:Taladro rfid:E200" />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card flush className={sel ? "lg:col-span-2" : "lg:col-span-3"}>

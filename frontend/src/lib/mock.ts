@@ -7,7 +7,7 @@ export function demoData(now = Date.now()): Data {
   const day = 1440;
 
   const cajas = [
-    { cajaID: 1, nombreDeCaja: "Caja Taller A", localizacionAproximada: "Edificio 4, taller de manufactura", equipoID: 1, estaBloqueada: true, tieneLucesEncendidas: false, estaActivaProtocoloDeAlarma: false },
+    { cajaID: 1, nombreDeCaja: "Caja Taller A", localizacionAproximada: "Monterrey, Nuevo León", equipoID: 1, estaBloqueada: true, tieneLucesEncendidas: false, estaActivaProtocoloDeAlarma: false },
     { cajaID: 2, nombreDeCaja: "Caja Obra Norte", localizacionAproximada: "Obra Av. Eugenio Garza Sada", equipoID: 2, estaBloqueada: false, tieneLucesEncendidas: true, estaActivaProtocoloDeAlarma: false },
     { cajaID: 3, nombreDeCaja: "Caja Laboratorio IoT", localizacionAproximada: "Aulas 3, laboratorio 302", equipoID: 1, estaBloqueada: true, tieneLucesEncendidas: false, estaActivaProtocoloDeAlarma: true },
   ].map((c) => ({ ...c, fechaDeCreacion: ago(60 * day) }));

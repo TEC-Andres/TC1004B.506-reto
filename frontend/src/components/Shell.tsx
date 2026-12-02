@@ -23,7 +23,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   // readable without a session, and without the dashboard around them
-  if (pathname === "/terms" || pathname === "/privacy") return <>{children}</>;
+  if (pathname === "/terms" || pathname === "/privacy" || pathname === "/auth") return <>{children}</>;
 
   return (
     <div className="flex min-h-screen">
@@ -33,15 +33,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
         Saltar al contenido
       </a>
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-sidebar text-white transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-line bg-canvas transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}
       >
-        <Link href="/" className="flex h-16 items-center gap-2 px-5 text-lg font-bold" onClick={() => setOpen(false)}>
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-500">
-            <Icon name="box" className="h-5 w-5" />
-          </span>
-          ToolNest
+        <Link href="/" className="flex h-16 shrink-0 items-center justify-center border-b border-line" onClick={() => setOpen(false)}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing to optimize */}
+          <img src="/toolnest.svg" alt="ToolNest" width={1530} height={704} className="h-14 w-auto" />
         </Link>
-        <nav aria-label="Principal" className="mt-2 min-h-0 flex-1 overflow-y-auto px-3">
+        <nav aria-label="Principal" className="min-h-0 flex-1 overflow-y-auto p-3">
           <ul className="space-y-1">
             {NAV.map((n) => (
               <li key={n.href}>
@@ -49,18 +47,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   href={n.href}
                   onClick={() => setOpen(false)}
                   aria-current={isActive(n.href) ? "page" : undefined}
-                  className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors ${
-                    isActive(n.href) ? "bg-white/10 text-white" : "text-white/70 hover:bg-white/5 hover:text-white"
+                  className={`flex items-center gap-3 rounded-card px-3 py-2 text-sm ${
+                    isActive(n.href) ? "bg-line font-semibold text-ink" : "text-ink-muted hover:bg-line/60 hover:text-ink"
                   }`}
                 >
-                  <Icon name={n.icon} />
+                  <Icon name={n.icon} className={`h-4 w-4 ${isActive(n.href) ? "text-brand-600" : ""}`} />
                   {n.label}
                 </Link>
               </li>
             ))}
           </ul>
         </nav>
-        <UserMenu />
+        <UserMenu activo={isActive("/perfil")} onNavigate={() => setOpen(false)} />
       </aside>
       {open && <button aria-label="Cerrar menú" className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setOpen(false)} />}
 
@@ -76,7 +74,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function TopBar({ onMenu }: { onMenu: () => void }) {
-  const { source, error, updatedAt, refresh, refreshing } = useData();
+  const { data, source, error, refresh, refreshing } = useData();
+  // Newest box reading, not the last page fetch (that is always "justo ahora").
+  const ultima = data.lecturas.reduce((m, l) => (l.fechaYHora > m ? l.fechaYHora : m), "");
   return (
     <>
       <header className="flex h-16 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6">
@@ -87,7 +87,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${source === "live" ? "bg-ok" : "bg-warn"}`} />
           {source === "live" ? "Conectado a la base de datos" : "Modo demostración"}
         </span>
-        <span className="ml-auto hidden text-xs text-ink-muted sm:inline">Actualizado {hace(new Date(updatedAt).toISOString())}</span>
+        <span className="ml-auto hidden text-xs text-ink-muted sm:inline">Última lectura: {ultima ? hace(ultima) : "—"}</span>
         <button
           onClick={refresh}
           disabled={refreshing}

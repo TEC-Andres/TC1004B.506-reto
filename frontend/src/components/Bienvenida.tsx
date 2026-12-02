@@ -3,7 +3,7 @@ import { CajaHero } from "./CajaHero";
 import { Cinta } from "./Cinta";
 import { Footer, permitirVideo, REPO, useVideoPermitido } from "./Footer";
 import { Recorrido } from "./Recorrido";
-import { Icon } from "./ui";
+import { Franja, Icon } from "./ui";
 
 // Put the demo's Vimeo id here (the number in vimeo.com/<id>). Empty shows a placeholder.
 const VIMEO_ID: string = "";
@@ -64,9 +64,7 @@ export function Bienvenida({ onEntrar }: { onEntrar: () => void }) {
         </section>
 
         {/* separates the hero from the first grid band */}
-        <div aria-hidden className="flex h-1">
-          {["bg-info", "bg-ok", "bg-brand-500", "bg-accent", "bg-brand-700", "bg-ink"].map((c) => <span key={c} className={`flex-1 ${c}`} />)}
-        </div>
+        <Franja />
 
         <section id="how-it-works" className="scroll-mt-16 border-b border-line">
           <Recorrido>

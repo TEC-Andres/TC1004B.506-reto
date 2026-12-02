@@ -1,5 +1,8 @@
+"use client";
+
 // ToolNest-specific pieces reused across pages.
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import type { Actividad, EstadoHerramienta, Ix } from "@/lib/derive";
 import { fmtFecha, hace } from "@/lib/derive";
 import type { Caja } from "@/lib/types";
@@ -26,6 +29,40 @@ export function CajaFlags({ caja }: { caja: Caja }) {
   );
 }
 
+const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
+const ciudades = new Map<string, Promise<string>>();
+
+// shortcut: Nominatim (free, ~1 req/s, no key) and assumes POINT x = latitude; use your own geocoder if traffic grows.
+function ciudadDe(lat: number, lon: number) {
+  const k = `${lat},${lon}`;
+  if (!ciudades.has(k)) {
+    ciudades.set(k, fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=es&lat=${lat}&lon=${lon}`)
+      .then((r) => r.json())
+      .then((j) => {
+        const a = j.address ?? {};
+        return [a.city ?? a.town ?? a.village ?? a.municipality ?? a.county, a.state].filter(Boolean).join(", ") || `${lat}, ${lon}`;
+      })
+      .catch(() => { ciudades.delete(k); return `${lat}, ${lon}`; }));
+  }
+  return ciudades.get(k)!;
+}
+
+// Text locations pass through; "lat, lon" (what the backend sends for the POINT column) becomes "Ciudad, Estado".
+export function Ubicacion({ valor, vacio = "Sin ubicación" }: { valor: string | null; vacio?: string }) {
+  const [ciudad, setCiudad] = useState<{ valor: string; texto: string } | null>(null);
+  const m = valor?.match(COORDS);
+  useEffect(() => {
+    if (!m) return;
+    let vivo = true;
+    let [a, b] = [Number(m[1]), Number(m[2])];
+    if (Math.abs(a) > 90) [a, b] = [b, a]; // first value can't be a latitude
+    ciudadDe(a, b).then((texto) => vivo && setCiudad({ valor: valor!, texto }));
+    return () => { vivo = false; };
+  }, [valor]); // eslint-disable-line react-hooks/exhaustive-deps -- m derives from valor
+  if (!valor) return <>{vacio}</>;
+  return <>{m ? (ciudad?.valor === valor ? ciudad.texto : "Buscando ciudad…") : valor}</>;
+}
+
 export function CajaLink({ id, ix }: { id: number | null; ix: Ix }) {
   const caja = id == null ? null : ix.caja.get(id);
   if (!caja) return <span className="text-ink-muted">—</span>;
@@ -39,6 +76,32 @@ export function EstadoHerramientaBadge({ h }: { h: EstadoHerramienta }) {
 
 const tipoLabel = { acceso: "Acceso", inventario: "Inventario", actuador: "Actuador", historial: "Cambio" } as const;
 const dot = { ok: "bg-ok", warn: "bg-warn", bad: "bg-bad", neutral: "bg-ink-faint" } as const;
+
+const POR_PAGINA = 15;
+const pagBtn = "rounded-md border border-line px-3 py-1 text-sm font-medium hover:bg-canvas disabled:opacity-50 disabled:hover:bg-transparent";
+
+// GitHub-commits-style paging: "1-15 de X elementos" with Anterior / Siguiente.
+export function ActividadPaginada({ items, ix, showCaja }: { items: Actividad[]; ix: Ix; showCaja?: boolean }) {
+  const [pag, setPag] = useState(0);
+  const paginas = Math.max(1, Math.ceil(items.length / POR_PAGINA));
+  const p = Math.min(pag, paginas - 1); // data can shrink after a refresh
+  const desde = p * POR_PAGINA;
+  const hasta = Math.min(desde + POR_PAGINA, items.length);
+  return (
+    <>
+      <ActividadList items={items.slice(desde, hasta)} ix={ix} showCaja={showCaja} />
+      {items.length > 0 && (
+        <nav aria-label="Paginación" className="flex items-center justify-between border-t border-line px-5 py-3">
+          <span className="text-sm text-ink-muted">{desde + 1}-{hasta} de {items.length} elementos</span>
+          <div className="flex gap-2">
+            <button type="button" className={pagBtn} disabled={p === 0} onClick={() => setPag(p - 1)}>Anterior</button>
+            <button type="button" className={pagBtn} disabled={p >= paginas - 1} onClick={() => setPag(p + 1)}>Siguiente</button>
+          </div>
+        </nav>
+      )}
+    </>
+  );
+}
 
 export function ActividadList({ items, ix, showCaja = true }: { items: Actividad[]; ix: Ix; showCaja?: boolean }) {
   if (items.length === 0) return <Empty>Sin actividad registrada.</Empty>;
