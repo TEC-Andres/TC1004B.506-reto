@@ -182,13 +182,13 @@ export async function guardarAdmin(nombre: string, contrasena: string) {
   return `Admin ${nombre} creado.`;
 }
 
-// Replaces someone's picture. A new file name each time, so no browser shows the old one.
-export async function cambiarFoto(idUsuario: string, foto: { bytes: Buffer; ext: Extension }) {
+// Replaces someone's profile picture or banner. A new file name each time, so no browser shows the old one.
+export async function cambiarFoto(idUsuario: string, foto: { bytes: Buffer; ext: Extension }, columna: "fotoDePerfil" | "portada" = "fotoDePerfil") {
   const archivo = `${randomUUID()}.${foto.ext}`;
-  const [antes] = await consultar<{ foto: string | null }>("SELECT fotoDePerfil AS foto FROM Usuario WHERE idUsuario = ?", [idUsuario]);
+  const [antes] = await consultar<{ foto: string | null }>("SELECT ?? AS foto FROM Usuario WHERE idUsuario = ?", [columna, idUsuario]);
   await subirFoto(archivo, foto.bytes, foto.ext);
   try {
-    await consultar("UPDATE Usuario SET fotoDePerfil = ? WHERE idUsuario = ?", [`/api/fotos/${archivo}`, idUsuario]);
+    await consultar("UPDATE Usuario SET ?? = ? WHERE idUsuario = ?", [columna, `/api/fotos/${archivo}`, idUsuario]);
   } catch (e) {
     await borrarFoto(archivo).catch((err) => console.error(`Foto huérfana ${archivo}:`, err));
     throw e;

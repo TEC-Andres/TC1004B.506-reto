@@ -109,6 +109,17 @@ export async function cambiarEstatus(idUsuario: Usuario["idUsuario"], activo: bo
   await exigir(await enviar(`${ENDPOINTS.usuarios}/${idUsuario}/estatus`, { activo }, "PUT"));
 }
 
-export async function cambiarFoto(foto: string) {
-  await exigir(await enviar("mi-foto", { foto }, "PUT"));
+export async function cambiarFoto(foto: string, ruta: "mi-foto" | "mi-portada" = "mi-foto") {
+  await exigir(await enviar(ruta, { foto }, "PUT"));
+}
+
+export async function guardarReadme(readme: string) {
+  await exigir(await enviar("mi-readme", { readme }, "PUT"));
+}
+
+// The user's README as markdown, or null if they haven't written one.
+export async function leerReadme(idUsuario: Usuario["idUsuario"]) {
+  const res = await fetch(`/api/${ENDPOINTS.usuarios}/${idUsuario}/readme`);
+  if (res.status === 404) return null;
+  return (await exigir(res)).text();
 }

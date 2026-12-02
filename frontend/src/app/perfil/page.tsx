@@ -12,7 +12,7 @@ const boton = "h-10 rounded-card border border-line bg-canvas px-4 text-sm font-
 
 export default function Perfil() {
   const { data, sesion, refresh } = useData();
-  const [dialogo, setDialogo] = useState<"foto" | "contrasena" | null>(null);
+  const [dialogo, setDialogo] = useState<"foto" | "portada" | "contrasena" | null>(null);
   const yo = data.usuarios.find((u) => String(u.idUsuario) === sesion?.idUsuario);
 
   async function salir() {
@@ -26,6 +26,7 @@ export default function Perfil() {
       {sesion.idUsuario && (
         <>
           <button type="button" onClick={() => setDialogo("foto")} className={boton}>Cambiar foto</button>
+          <button type="button" onClick={() => setDialogo("portada")} className={boton}>Cambiar portada</button>
           <button type="button" onClick={() => setDialogo("contrasena")} className={boton}>Cambiar contraseña</button>
         </>
       )}
@@ -38,8 +39,9 @@ export default function Perfil() {
       <PageHeader title="Mi perfil" subtitle="Tu cuenta, tus tarjetas, tus permisos y las herramientas a tu cargo." />
       {dialogo === "contrasena" && <CambiarContrasena onClose={() => setDialogo(null)} />}
       {dialogo === "foto" && <CambiarFoto onClose={() => setDialogo(null)} onSaved={refresh} />}
+      {dialogo === "portada" && <CambiarFoto portada onClose={() => setDialogo(null)} onSaved={refresh} />}
       {sesion && yo ? (
-        <PerfilUsuario u={{ ...yo, fotoDePerfil: sesion.foto, rol: sesion.rol }} acciones={acciones} />
+        <PerfilUsuario u={{ ...yo, fotoDePerfil: sesion.foto, rol: sesion.rol }} acciones={acciones} editable />
       ) : (
         <Card>
           <Empty>{sesion ? `${sesion.nombre} no tiene un registro de usuario.` : "No hay una sesión iniciada."}</Empty>
