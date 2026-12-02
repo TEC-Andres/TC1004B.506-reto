@@ -1,6 +1,9 @@
 /*
-#   BinarySerialization: packs one controller's sensor/actuator states into 128 bits
-#   and sends them to the master over ESP-NOW as 16 bytes.
+#   BinarySerialization: one 128-bit packet per slave, sent to the master over ESP-NOW
+#   as 16 bytes every 0.1 s.
+#
+#   Wire layout (MSB first): 4-bit tipo, then the slave's fields in list order, then
+#   zeros up to 128 bits. The master reads tipo to know which struct it got.
 #
 #   Copyright (C) Tecnólogico de Monterrey
 #
@@ -11,101 +14,122 @@
 #include <stdio.h>
 #include <string.h>
 
-// Single field list (name, bits), MSB -> LSB. Struct, serializer and printers are all
-// generated from it, so they can never get out of sync. Total must be exactly 128.
-// No field may exceed 64 bits, so the 96-bit EPC is split in two.
-#define ESTADO_CAMPOS(X)                                                             \
-    X(controladorID,       8)  /* Controladores.identificador                    */ \
-    X(luz,                10)  /* LDR analogRead 0-1023 (LecturasSensores)       */ \
-    X(objeto,              1)  /* TCRT5000 detects an object                     */ \
-    X(oscuridad,           1)  /* luz < umbral                                   */ \
-    X(deteccionConfirmada, 1)  /* object held >= TIEMPO_DETECCION                */ \
-    X(alarma,              1)  /* active buzzer on (estaActivaProtocoloDeAlarma) */ \
-    X(buzzerPasivo,        1)  /* passive buzzer tone playing                    */ \
-    X(ledRojo,             1)                                                        \
-    X(ledVerde,            1)                                                        \
-    X(ledAzul,             1)                                                        \
-    /* caja RFID (jared.cpp); sensor nodes leave these at 0 */                       \
-    X(origenUhf,           1)  /* 0 = HF card (MFRC522), 1 = UHF tag (YRM100)    */ \
-    X(autorizado,          1)  /* door opened (Accesos.resultado)                */ \
-    X(nombre,              4)  /* unused (the DB names the owner), always 0       */ \
-    X(tarjetaAlta,        32)  /* top 32 bits of the 96-bit UHF EPC              */ \
-    X(tarjetaBaja,        64)  /* low 64 bits of the EPC / the 32-bit HF UID     */
-
-struct EstadoNodo {
-#define X_CAMPO(nombre, bits) uint64_t nombre : bits;
-    ESTADO_CAMPOS(X_CAMPO)
-#undef X_CAMPO
-};
-
-#define X_SUMA(nombre, bits) + bits
-static_assert(0 ESTADO_CAMPOS(X_SUMA) == 128, "ESTADO_CAMPOS must add up to 128 bits");
-#undef X_SUMA
-static_assert(sizeof(EstadoNodo) == 16, "EstadoNodo must be 128 bits");
-
 namespace BinarySerialization {
 
-constexpr uint8_t TAM = sizeof(EstadoNodo);   // 16 bytes on the wire
+constexpr uint8_t TAM = 16;        // 128 bits on the wire, every packet
+constexpr uint8_t BITS_TIPO = 4;
 
-// Bit-by-bit into a big-endian byte array instead of memcpy of the bitfield: bitfield
-// layout is compiler-defined, this order is not. ESP8266 has no 128-bit integer.
-inline void serializar(const EstadoNodo &e, uint8_t out[TAM]) {
-    memset(out, 0, TAM);
-    uint8_t pos = 0;
-#define X_PUT(nombre, bits) \
-    for (int8_t i = bits - 1; i >= 0; i--, pos++) \
-        if ((uint64_t(e.nombre) >> i) & 1) out[pos / 8] |= 0x80 >> (pos % 8);
-    ESTADO_CAMPOS(X_PUT)
-#undef X_PUT
+// Field lists (name, bits), MSB -> LSB. Struct, serializer and printer are generated
+// from each list, so they can never get out of sync. No field may exceed 64 bits.
+
+// dieguito.cpp: TCRT5000, LDR, buzzers, LED RGB. 30 of 128 bits used.
+#define SENSORES_CAMPOS(X)                                                            \
+    X(controladorID,       8)  /* Controladores.identificador                     */ \
+    X(luz,                10)  /* LDR analogRead 0-1023 (LecturasSensores)        */ \
+    X(objeto,              1)  /* TCRT5000 detects (door closed)                  */ \
+    X(oscuridad,           1)  /* luz < umbral                                    */ \
+    X(deteccionConfirmada, 1)  /* door open, debounced                            */ \
+    X(alarma,              1)  /* active buzzer alarm (estaActivaProtocoloDeAlarma) */ \
+    X(buzzerPasivo,        1)  /* passive buzzer tone playing                     */ \
+    X(ledRojo,             1)                                                         \
+    X(ledVerde,            1)                                                         \
+    X(ledAzul,             1)
+
+// jared.cpp: HF card reader + servo. 45 of 128 bits used.
+#define RFID_CAMPOS(X)                                                                \
+    X(controladorID,       8)                                                         \
+    X(autorizado,          1)  /* door opened (Accesos.resultado)                 */ \
+    X(tarjeta,            32)  /* HF UID (RFID.tarjetaID), 0 = no card this second */
+
+// inventario.cpp: YRM100 inventory + LCD. 42 of 128 bits used.
+#define INVENTARIO_CAMPOS(X)                                                          \
+    X(controladorID,       8)                                                         \
+    X(fase,                3)  /* inventario.cpp enum Fase                        */ \
+    X(puertaAbierta,       1)                                                         \
+    X(alarma,              2)  /* CajaProtocolo::Alarma                            */ \
+    X(nBase,               6)  /* tags in the reference inventory (max 32)        */ \
+    X(nLeidos,             6)  /* tags in the current scan                        */ \
+    X(nAgregados,          6)  /* last close: tags added                          */ \
+    X(nSacados,            6)  /* last close: tags removed                        */
+
+enum Tipo : uint8_t { TIPO_NINGUNO = 0, TIPO_SENSORES = 1, TIPO_RFID = 2, TIPO_INVENTARIO = 3 };
+
+inline void putBits(uint8_t out[TAM], uint8_t &pos, uint64_t v, uint8_t bits) {
+    for (int8_t i = bits - 1; i >= 0; i--, pos++)
+        if ((v >> i) & 1) out[pos / 8] |= 0x80 >> (pos % 8);
 }
 
-inline EstadoNodo deserializar(const uint8_t in[TAM]) {
-    EstadoNodo e{};
-    uint8_t pos = 0;
-    uint64_t v;
-#define X_GET(nombre, bits) \
-    v = 0; \
-    for (uint8_t i = 0; i < bits; i++, pos++) v = (v << 1) | ((in[pos / 8] >> (7 - pos % 8)) & 1); \
-    e.nombre = v;
-    ESTADO_CAMPOS(X_GET)
-#undef X_GET
-    return e;
+inline uint64_t takeBits(const uint8_t in[TAM], uint8_t &pos, uint8_t bits) {
+    uint64_t v = 0;
+    for (uint8_t i = 0; i < bits; i++, pos++) v = (v << 1) | ((in[pos / 8] >> (7 - pos % 8)) & 1);
+    return v;
 }
+
+inline Tipo packetType(const uint8_t in[TAM]) { return Tipo(in[0] >> (8 - BITS_TIPO)); }
+
+#define BS_CAMPO(nombre, bits) uint64_t nombre : bits;
+#define BS_SUMA(nombre, bits) + bits
+#define BS_PUT(nombre, bits) putBits(out, pos, e.nombre, bits);
+#define BS_GET(nombre, bits) e.nombre = takeBits(in, pos, bits);
+#define BS_VER(nombre, bits) f(#nombre, uint64_t(e.nombre), bits);
+
+// Bit-by-bit into big-endian bytes instead of memcpy of the bitfield: bitfield layout
+// is compiler-defined, this order is not.
+#define BS_PAQUETE(Nombre, TIPO_, CAMPOS)                                                      \
+    struct Nombre {                                                                            \
+        static constexpr Tipo TIPO = TIPO_;                                                    \
+        CAMPOS(BS_CAMPO)                                                                       \
+    };                                                                                         \
+    static_assert(BITS_TIPO CAMPOS(BS_SUMA) <= TAM * 8, #Nombre " must fit in 128 bits");      \
+    inline void serialize(const Nombre &e, uint8_t out[TAM]) {                                \
+        memset(out, 0, TAM);                                                                   \
+        uint8_t pos = 0;                                                                       \
+        putBits(out, pos, TIPO_, BITS_TIPO);                                                     \
+        CAMPOS(BS_PUT)                                                                         \
+    }                                                                                          \
+    /* false if the bytes carry another tipo */                                                \
+    inline bool deserialize(const uint8_t in[TAM], Nombre &e) {                               \
+        e = Nombre{};                                                                          \
+        uint8_t pos = BITS_TIPO;                                                               \
+        if (packetType(in) != TIPO_) return false;                                                   \
+        CAMPOS(BS_GET)                                                                         \
+        return true;                                                                           \
+    }                                                                                          \
+    /* f(const char *nombre, uint64_t valor, uint8_t bits) for every field */                  \
+    template <class F> void forEachField(const Nombre &e, F f) { CAMPOS(BS_VER) }
+
+BS_PAQUETE(Sensores, TIPO_SENSORES, SENSORES_CAMPOS)
+BS_PAQUETE(Rfid, TIPO_RFID, RFID_CAMPOS)
+BS_PAQUETE(Inventario, TIPO_INVENTARIO, INVENTARIO_CAMPOS)
 
 // "0101..." 128 chars + '\0'
-inline void aBits(const uint8_t in[TAM], char out[TAM * 8 + 1]) {
+inline void toBits(const uint8_t in[TAM], char out[TAM * 8 + 1]) {
     for (int i = 0; i < TAM * 8; i++) out[i] = (in[i / 8] >> (7 - i % 8)) & 1 ? '1' : '0';
     out[TAM * 8] = '\0';
 }
 
-// Reads a hex ID ("ED 5A 19 06" or a 24-digit EPC), skipping non-hex chars;
-// keeps the last 24 digits (96 bits).
-inline void ponerTarjeta(EstadoNodo &e, const char *hex) {
-    uint32_t alta = 0;
-    uint64_t baja = 0;
+// Hex UID ("ED 5A 19 06") to its low 32 bits, skipping non-hex chars.
+inline uint32_t uidFromHex(const char *hex) {
+    uint32_t v = 0;
     for (; *hex; hex++) {
-        char c = *hex | 0x20;   // lower case
-        uint8_t d;
-        if (*hex >= '0' && *hex <= '9') d = *hex - '0';
-        else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
-        else continue;
-        alta = alta << 4 | uint32_t(baja >> 60);
-        baja = baja << 4 | d;
+        const char c = *hex | 0x20;   // lower case
+        if (*hex >= '0' && *hex <= '9') v = v << 4 | (*hex - '0');
+        else if (c >= 'a' && c <= 'f') v = v << 4 | (c - 'a' + 10);
     }
-    e.tarjetaAlta = alta;
-    e.tarjetaBaja = baja;
+    return v;
 }
 
-// Upper-case hex as the DB keys it: 24 digits for a UHF EPC (EtiquetasHerramienta.epc),
-// 8 for an HF UID (RFID.tarjetaID).
-inline void tarjetaHex(const EstadoNodo &e, char out[25]) {
-    const unsigned long medio = uint32_t(e.tarjetaBaja >> 32), bajo = uint32_t(e.tarjetaBaja);
-    if (e.origenUhf) snprintf(out, 25, "%08lX%08lX%08lX", (unsigned long)e.tarjetaAlta, medio, bajo);
-    else snprintf(out, 25, "%08lX", bajo);
-}
+// 8 upper-case hex digits, as RFID.tarjetaID keys it.
+inline void uidToHex(uint32_t uid, char out[9]) { snprintf(out, 9, "%08lX", (unsigned long)uid); }
 
 // ESP-NOW (Arduino only, in BinarySerialization.cpp)
 bool begin(uint8_t channel);
-bool enviar(const EstadoNodo &e);   // broadcasts the 16 bytes
+bool sendBytes(const uint8_t bytes[TAM]);   // broadcasts the 16 bytes
+
+template <class T> bool send(const T &e) {
+    uint8_t bytes[TAM];
+    serialize(e, bytes);
+    return sendBytes(bytes);
+}
 
 }  // namespace BinarySerialization

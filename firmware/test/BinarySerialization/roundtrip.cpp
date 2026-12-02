@@ -8,48 +8,64 @@
 using namespace BinarySerialization;
 
 int main() {
-    // UHF: full 96-bit EPC survives the trip
-    EstadoNodo e{};
-    e.controladorID = 1;
-    e.luz = 1023;
-    e.objeto = 1;
-    e.alarma = 1;
-    e.ledAzul = 1;
-    e.origenUhf = 1;
-    e.nombre = 3;
-    ponerTarjeta(e, "e2806894000050aabbccddef");
-
     uint8_t b[TAM];
-    serializar(e, b);
-    // controladorID is the first byte; the EPC is the last 12 bytes, big-endian
-    assert(b[0] == 1);
-    assert(b[1] == 0xFF && (b[2] >> 6) == 3);   // luz 1023 = 10 ones
-    const uint8_t epc[12] = {0xE2, 0x80, 0x68, 0x94, 0x00, 0x00, 0x50, 0xAA, 0xBB, 0xCC, 0xDD, 0xEF};
-    assert(memcmp(b + 4, epc, 12) == 0);
-    assert((b[3] & 0x0F) == 3);   // nombre sits right before the EPC
-
-    EstadoNodo d = deserializar(b);
-    assert(d.controladorID == 1 && d.luz == 1023);
-    assert(d.objeto == 1 && d.oscuridad == 0 && d.alarma == 1 && d.ledAzul == 1 && d.ledRojo == 0);
-    assert(d.origenUhf == 1 && d.autorizado == 0 && d.nombre == 3);
-    char hex[25];
-    tarjetaHex(d, hex);
-    assert(strcmp(hex, "E2806894000050AABBCCDDEF") == 0);
-
-    // HF: spaced UID as RfidDoor reports it
-    EstadoNodo h{};
-    h.autorizado = 1;
-    ponerTarjeta(h, "ED 5A 19 06");
-    serializar(h, b);
-    EstadoNodo hd = deserializar(b);
-    tarjetaHex(hd, hex);
-    assert(hd.autorizado == 1 && hd.tarjetaAlta == 0 && strcmp(hex, "ED5A1906") == 0);
-
     char bits[TAM * 8 + 1];
-    serializar(e, b);
-    aBits(b, bits);
-    assert(strlen(bits) == 128 && strncmp(bits, "00000001", 8) == 0);
+
+    // Sensores: tipo in the top nibble, then controladorID straddling bytes 0-1
+    Sensores s{};
+    s.controladorID = 1;
+    s.luz = 1023;
+    s.objeto = 1;
+    s.alarma = 1;
+    s.ledAzul = 1;
+    serialize(s, b);
+    toBits(b, bits);
+    assert(strlen(bits) == 128);
+    assert(strncmp(bits, "0001" "00000001" "1111111111" "1001" "0001", 30) == 0);
+    for (int i = 30; i < 128; i++) assert(bits[i] == '0');   // unused bits stay 0
+    assert(packetType(b) == TIPO_SENSORES);
+
+    Sensores sd;
+    assert(deserialize(b, sd));
+    assert(sd.controladorID == 1 && sd.luz == 1023 && sd.objeto == 1 && sd.oscuridad == 0);
+    assert(sd.alarma == 1 && sd.ledAzul == 1 && sd.ledRojo == 0 && sd.buzzerPasivo == 0);
+
+    Rfid wrong;
+    assert(!deserialize(b, wrong));   // tipo mismatch is refused
+
+    // Rfid: spaced UID as PuertaHf reports it
+    Rfid r{};
+    r.controladorID = 2;
+    r.autorizado = 1;
+    r.tarjeta = uidFromHex("ED 5A 19 06");
+    serialize(r, b);
+    Rfid rd;
+    assert(packetType(b) == TIPO_RFID && deserialize(b, rd));
+    char hex[9];
+    uidToHex(rd.tarjeta, hex);
+    assert(rd.controladorID == 2 && rd.autorizado == 1 && strcmp(hex, "ED5A1906") == 0);
+    uidToHex(uidFromHex("72028dc3"), hex);
+    assert(strcmp(hex, "72028DC3") == 0);
+
+    // Inventario: max values survive
+    Inventario v{};
+    v.controladorID = 255;
+    v.fase = 7;
+    v.puertaAbierta = 1;
+    v.alarma = 2;
+    v.nBase = 32;
+    v.nLeidos = 63;
+    v.nAgregados = 1;
+    v.nSacados = 31;
+    serialize(v, b);
+    Inventario vd;
+    assert(packetType(b) == TIPO_INVENTARIO && deserialize(b, vd));
+    assert(vd.controladorID == 255 && vd.fase == 7 && vd.puertaAbierta == 1 && vd.alarma == 2);
+    assert(vd.nBase == 32 && vd.nLeidos == 63 && vd.nAgregados == 1 && vd.nSacados == 31);
+
+    int campos = 0;
+    forEachField(vd, [&](const char *, uint64_t, uint8_t) { campos++; });
+    assert(campos == 8);
 
     std::puts("roundtrip OK");
-    std::puts(bits);
 }

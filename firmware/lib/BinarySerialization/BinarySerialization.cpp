@@ -17,10 +17,8 @@ bool begin(uint8_t channel) {
     return esp_now_add_peer(BROADCAST, ESP_NOW_ROLE_SLAVE, channel, nullptr, 0) == 0;
 }
 
-bool enviar(const EstadoNodo &e) {
-    uint8_t bytes[TAM];
-    serializar(e, bytes);
-    return esp_now_send(BROADCAST, bytes, sizeof bytes) == 0;
+bool sendBytes(const uint8_t bytes[TAM]) {
+    return esp_now_send(BROADCAST, const_cast<uint8_t *>(bytes), TAM) == 0;
 }
 
 }  // namespace BinarySerialization
