@@ -47,7 +47,7 @@ export default function CajaDetalle() {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card title="Ubicación aproximada">
-            <p className="text-sm font-medium"><Ubicacion valor={caja.localizacionAproximada} vacio="Sin ubicación registrada" /></p>
+            <p className="text-sm font-medium"><Ubicacion valor={caja.localizacionAproximada} /></p>
           </Card>
           <Card title={`Contenido (${contenido.filter((h) => h.dentro).length} en caja)`} flush>
             {contenido.length === 0 ? <Empty>El lector no ha registrado herramientas en esta caja.</Empty> : (

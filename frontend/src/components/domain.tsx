@@ -55,7 +55,8 @@ function ciudadDe(lat: number, lon: number) {
 }
 
 // Text locations pass through; "lat, lon" (what the backend sends for the POINT column) becomes "Ciudad, Estado".
-export function Ubicacion({ valor, vacio = "Sin ubicación" }: { valor: string | null; vacio?: string }) {
+// shortcut: every box without a location is shown in Monterrey; store localizacionAproximada per box if they move.
+export function Ubicacion({ valor, vacio = "Monterrey, Nuevo León" }: { valor: string | null; vacio?: string }) {
   const [ciudad, setCiudad] = useState<{ valor: string; texto: string } | null>(null);
   const m = valor?.match(COORDS);
   useEffect(() => {
