@@ -51,6 +51,7 @@ BinarySerialization::Rfid buildState() {
         e.tarjeta = tarjeta;
         e.autorizado = tarjetaAutorizada;
     }
+    e.servoAbierto = puerta.abierta();   // caja desbloqueada: el dashboard la muestra "en uso"
     return e;
 }
 

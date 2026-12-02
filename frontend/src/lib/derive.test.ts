@@ -1,7 +1,7 @@
 // Run: npm test   (node --test, Node >= 23 strips the TypeScript types)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actividad, indexes, inventario } from "./derive.ts";
+import { actividad, indexes, inventario, usuarioEnUso } from "./derive.ts";
 import { demoData } from "./mock.ts";
 
 const d = demoData(Date.parse("2026-01-01T12:00:00Z"));
@@ -39,3 +39,10 @@ test("activity feed is newest first and includes every log table", () => {
   assert.deepEqual(new Set(feed.map((f) => f.tipo)), new Set(["acceso", "inventario", "actuador", "historial"]));
   assert.ok(feed.some((f) => f.titulo.includes("etiqueta desconocida")));
 });
+
+test("unlocked box is in use by the last authorized card; locked box by nobody", () => {
+  const caja = (id: number) => d.cajas.find((c) => c.cajaID === id)!;
+  assert.equal(usuarioEnUso(d, ix, caja(2))?.idUsuario, 2); // tarjeta B2C3D4E5, the newest authorized at box 2
+  assert.equal(usuarioEnUso(d, ix, caja(1)), null);
+});
+

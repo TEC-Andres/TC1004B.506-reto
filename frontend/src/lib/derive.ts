@@ -85,6 +85,13 @@ export function accesosDe(d: Data, filtro: (a: Acceso) => boolean) {
   return d.accesos.filter(filtro).sort(newestFirst((a) => a.fechaYHora));
 }
 
+// Who is using an unlocked box: the last card authorized at it (the box locks again when the door closes).
+export function usuarioEnUso(d: Data, ix: Ix, caja: Caja): Usuario | null {
+  if (caja.estaBloqueada) return null;
+  const acceso = accesosDe(d, (a) => a.cajaID === caja.cajaID && a.resultado === "autorizado")[0];
+  return acceso ? ix.usuarioDeTarjeta(acceso.tarjetaID) : null;
+}
+
 export type Tono = "ok" | "warn" | "bad" | "neutral";
 export type TipoActividad = "acceso" | "inventario" | "actuador" | "historial";
 export type Actividad = {

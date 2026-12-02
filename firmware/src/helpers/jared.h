@@ -51,12 +51,12 @@ struct TarjetaFija {
 };
 const TarjetaFija TARJETAS_FIJAS[] = {
     {"72028DC3", "Jared"},
-    {"526B84C3", "Diego"},
-    {"0F5E4483", "Andres"},
+    {"526B84C3", "Diego"}
 };
 
 void loadFixedCards() {
     permitidas = {};
+    
     for (const TarjetaFija &f : TARJETAS_FIJAS) {
         Tarjetas::Tarjeta t{};
         if (!Tarjetas::desdeHex(f.uid, t) || permitidas.n >= Tarjetas::MAX_TARJETAS) {

@@ -25,9 +25,14 @@ inline void initEspNow(uint8_t canal) {
 // Sends armar()'s packet every 0.1 s. Recurrent functions also run inside yield()/delay(),
 // so the master keeps hearing from a slave stuck in a blocking call (e.g. the DB query).
 // shortcut: ESP8266 Arduino core has no FreeRTOS; this is the core's cooperative scheduler. Use an ESP32 for real preemptive tasks.
-template <class T> void reportEvery100ms(T (*armar)()) {
-    schedule_recurrent_function_us([armar] {
-        if (!BinarySerialization::send(armar())) Serial.println("ESP-NOW: envio fallo");
+// enviarUno() sends this tick's packet and returns false if ESP-NOW refused it.
+inline void everyTick(std::function<bool()> enviarUno) {
+    schedule_recurrent_function_us([enviarUno] {
+        if (!enviarUno()) Serial.println("ESP-NOW: envio fallo");
         return true;
     }, PERIODO_ENVIO_US);
+}
+
+template <class T> void reportEvery100ms(T (*armar)()) {
+    everyTick([armar] { return BinarySerialization::send(armar()); });
 }

@@ -5,10 +5,10 @@ import { useMemo } from "react";
 import { useData } from "@/components/DataProvider";
 import { ActividadList, CajaFlags, CajaLink, Ubicacion } from "@/components/domain";
 import { Card, Empty, PageHeader, Stat, Stats, td, th } from "@/components/ui";
-import { actividad, enUltimas, hace, resumenCaja } from "@/lib/derive";
+import { actividad, enUltimas, hace, resumenCaja, usuarioEnUso } from "@/lib/derive";
 
 export default function Resumen() {
-  const { data, ix, inv } = useData();
+  const { data, ix, inv, enLinea } = useData();
   const feed = useMemo(() => actividad(data, ix), [data, ix]);
 
   const dentro = inv.filter((h) => h.dentro).length;
@@ -41,7 +41,7 @@ export default function Resumen() {
         {data.cajas.map((c) => {
           const r = resumenCaja(c, inv);
           return (
-            <Link key={c.cajaID} href={`/cajas/${c.cajaID}`} className="block rounded-card border border-line bg-surface p-5 shadow-card transition hover:border-brand-500">
+            <Link key={c.cajaID} href={`/cajas/${c.cajaID}`} className="block rounded-card border border-line bg-surface p-3 shadow-card transition hover:border-brand-500">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-semibold text-ink">{c.nombreDeCaja}</h3>
@@ -53,7 +53,7 @@ export default function Resumen() {
                 <p><span className="text-2xl font-semibold text-ink">{r.dentro}</span> <span className="text-ink-muted">dentro</span></p>
                 <p><span className="text-2xl font-semibold text-ink">{r.fuera}</span> <span className="text-ink-muted">fuera</span></p>
               </div>
-              <div className="mt-4"><CajaFlags caja={c} /></div>
+              <div className="mt-4"><CajaFlags caja={c} usuario={usuarioEnUso(data, ix, c)} online={enLinea[String(c.cajaID)] ?? false} /></div>
             </Link>
           );
         })}

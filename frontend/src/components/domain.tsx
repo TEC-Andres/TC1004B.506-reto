@@ -5,15 +5,22 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Actividad, EstadoHerramienta, Ix } from "@/lib/derive";
 import { fmtFecha, hace } from "@/lib/derive";
-import type { Caja } from "@/lib/types";
+import type { Caja, Usuario } from "@/lib/types";
 import { Badge, Empty, Icon } from "./ui";
 
-export function CajaFlags({ caja }: { caja: Caja }) {
+// usuario: who unlocked it (usuarioEnUso), shown while the box is open. online: backend /pulso.
+export function CajaFlags({ caja, usuario, online }: { caja: Caja; usuario?: Usuario | null; online?: boolean }) {
   return (
     <div className="flex flex-wrap gap-2">
+      {online !== undefined && (
+        <Badge tono={online ? "ok" : "bad"}>
+          <span aria-hidden className={`h-2 w-2 rounded-full ${online ? "bg-current" : "border border-current"}`} />
+          {online ? "En línea" : "Apagada"}
+        </Badge>
+      )}
       <Badge tono={caja.estaBloqueada ? "ok" : "warn"}>
         <Icon name={caja.estaBloqueada ? "lock" : "unlock"} className="h-3.5 w-3.5" />
-        {caja.estaBloqueada ? "Bloqueada" : "Abierta"}
+        {caja.estaBloqueada ? "Bloqueada" : usuario ? `En uso por ${usuario.nombreDeUsuario}` : "Abierta"}
       </Badge>
       <Badge tono="neutral">
         <Icon name="light" className="h-3.5 w-3.5" />
@@ -109,7 +116,7 @@ export function ActividadList({ items, ix, showCaja = true }: { items: Actividad
     <ul className="divide-y divide-line">
       {items.map((a) => (
         <li key={a.key} className="flex gap-3 px-5 py-3">
-          <span aria-hidden className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${dot[a.tono]}`} />
+          <span aria-hidden className={`mt-1.5 h-2.5 w-2.3 shrink-0 rounded-full ${dot[a.tono]}`} />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-ink">{a.titulo}</p>
             <p className="mt-0.5 text-xs text-ink-muted">

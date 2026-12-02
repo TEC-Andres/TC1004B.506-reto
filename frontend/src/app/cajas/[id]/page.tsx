@@ -8,13 +8,14 @@ import { BusquedaFiltros, CHIPS_ACTIVIDAD, filtrosActividad } from "@/components
 import { ActividadPaginada, CajaFlags, EstadoHerramientaBadge, Ubicacion } from "@/components/domain";
 import { Sparkline } from "@/components/Sparkline";
 import { Badge, Card, Empty, Estado, Icon, PageHeader, td, th } from "@/components/ui";
-import { accesosDe, actividad, controladorDe, filtrarActividad, type Actividad, fmtDia, fmtFecha, hace, lecturasDe } from "@/lib/derive";
+import { accesosDe, actividad, usuarioEnUso, controladorDe, filtrarActividad, type Actividad, fmtDia, fmtFecha, hace, lecturasDe } from "@/lib/derive";
 
 export default function CajaDetalle() {
   const { id } = useParams<{ id: string }>();
-  const { data, ix, inv } = useData();
-  const caja = ix.caja.get(Number(id));
-  const feed = useMemo(() => actividad(data, ix).filter((a) => a.cajaID === Number(id)), [data, ix, id]);
+  const { data, ix, inv, enLinea } = useData();
+  // String compare: live ids are UUIDs, demo ids are numbers
+  const caja = data.cajas.find((c) => String(c.cajaID) === id);
+  const feed = useMemo(() => actividad(data, ix).filter((a) => String(a.cajaID) === id), [data, ix, id]);
 
   if (!caja) {
     return (
@@ -40,7 +41,7 @@ export default function CajaDetalle() {
         <Icon name="back" className="h-4 w-4" /> Cajas
       </Link>
       <PageHeader title={caja.nombreDeCaja} subtitle={ix.equipo.get(caja.equipoID)?.nombreDeEquipo ?? "Sin equipo"}>
-        <CajaFlags caja={caja} />
+        <CajaFlags caja={caja} usuario={usuarioEnUso(data, ix, caja)} online={enLinea[String(caja.cajaID)] ?? false} />
       </PageHeader>
 
       <div className="grid gap-6 lg:grid-cols-3">

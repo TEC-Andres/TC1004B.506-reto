@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useData } from "@/components/DataProvider";
 import { CajaFlags, Ubicacion } from "@/components/domain";
 import { Card, Empty, PageHeader, td, th } from "@/components/ui";
-import { controladorDe, resumenCaja } from "@/lib/derive";
+import { controladorDe, resumenCaja, usuarioEnUso } from "@/lib/derive";
 
 export default function Cajas() {
-  const { data, ix, inv } = useData();
+  const { data, ix, inv, enLinea } = useData();
   return (
     <>
       <PageHeader title="Cajas" subtitle="Cajas inteligentes registradas, su contenido y estado." />
@@ -30,7 +30,7 @@ export default function Cajas() {
                       </td>
                       <td className={td}>{ix.equipo.get(c.equipoID)?.nombreDeEquipo ?? "—"}</td>
                       <td className={td}>{r.dentro} dentro · {r.fuera} fuera</td>
-                      <td className={td}><CajaFlags caja={c} /></td>
+                      <td className={td}><CajaFlags caja={c} usuario={usuarioEnUso(data, ix, c)} online={enLinea[String(c.cajaID)] ?? false} /></td>
                       <td className={td}>
                         {ctrl ? <>{ctrl.modelo}<p className="text-xs text-ink-muted">{ctrl.estatus ? "En línea" : "Inactivo"}</p></> : "—"}
                       </td>

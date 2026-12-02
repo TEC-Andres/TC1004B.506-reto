@@ -8,7 +8,7 @@ SHOW COLUMNS FROM Historial;
 SHOW DATABASES LIKE 'ToolNest';
 
 
--- ---- Lo que escribe el master (test/sendMessages/helperSQL.h), cada 5 s ----
+-- ---- Lo que escribe el master (test/sendMessages/helperSQL.h), cada 3 s ----
 
 -- Lecturas por sensor (LDR promedio, TCRT5000 % del tiempo con objeto)
 SELECT l.fechaYHora, c.identificador AS ctrl, s.tipoSensor, l.valorNumerico, l.valorTexto, l.unidad

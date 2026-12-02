@@ -123,3 +123,8 @@ export async function leerReadme(idUsuario: Usuario["idUsuario"]) {
   if (res.status === 404) return null;
   return (await exigir(res)).text();
 }
+
+// Newest device write per log table, and which boxes are on (backend /pulso).
+export function leerPulso() {
+  return getJSON<{ ultimo: string; enLinea: Record<string, boolean> }>("pulso");
+}

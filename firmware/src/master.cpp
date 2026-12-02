@@ -70,5 +70,5 @@ void setup() {
 }
 
 void loop() {
-    helperSQL::flush();   // blocks on the network every 5 s, so it can't be a recurrent task
+    helperSQL::flush();   // blocks on the network every 3 s, so it can't be a recurrent task
 }

@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 import prisma from "./lib/prisma.js";
 import { rutas } from "./lib/auth.js";
 import { guardarReadme, leerFoto, leerReadme, SinBucket, TIPOS, type Extension } from "./lib/fotos.js";
-import { cambiarEstatus, cambiarFoto, crearUsuario, cuentas, leerTabla } from "./lib/toolnest.js";
+import { cambiarEstatus, cambiarFoto, crearUsuario, cuentas, leerPulso, leerTabla } from "./lib/toolnest.js";
 import { leerImagen, REGLA_FOTO, validarUsuario } from "./lib/usuario.js";
 
 dotenv.config();
@@ -129,6 +129,15 @@ app.post("/usuarios", async (req, res) => {
   } catch (e) {
     console.error("ToolNest crear usuario:", e);
     if (e instanceof SinBucket) return void res.status(503).json({ error: e.message });
+    res.status(502).json({ error: "ToolNest database error" });
+  }
+});
+
+app.get("/pulso", async (_req, res) => {
+  try {
+    res.json(await leerPulso());
+  } catch (e) {
+    console.error("ToolNest pulso:", e);
     res.status(502).json({ error: "ToolNest database error" });
   }
 });

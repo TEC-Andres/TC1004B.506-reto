@@ -1,7 +1,8 @@
 -- Una sola caja: todo lo de "Caja sensores" (dieguito, controlador 1) pasa a "Caja RFID"
 -- (jared, controlador 2) y "Caja sensores" se borra. Las lecturas y eventos se conservan:
 -- siguen ligados a los mismos sensorID / actuadorID, solo cambia su controlador.
--- El master (helperSQL.h) busca el controladorID en la lista Controladores.identificador ('2,1').
+-- El master (helperSQL.h) busca el controladorID en la lista Controladores.identificador ('2,1,3':
+-- jared, dieguito e inventario, que manda las herramientas que entran y salen).
 USE ToolNest;
 START TRANSACTION;
 
@@ -20,7 +21,7 @@ UPDATE IGNORE PermisosAcceso SET cajaID = @kRfid WHERE cajaID = @kSensores;
 DELETE FROM PermisosAcceso WHERE cajaID = @kSensores;
 
 DELETE FROM Controladores WHERE controladorID = @cDieguito;
-UPDATE Controladores SET identificador = '2,1' WHERE controladorID = @cJared;
+UPDATE Controladores SET identificador = '2,1,3' WHERE controladorID = @cJared;
 DELETE FROM Caja WHERE cajaID = @kSensores;
 
 COMMIT;
