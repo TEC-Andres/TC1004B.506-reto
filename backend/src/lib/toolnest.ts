@@ -143,6 +143,31 @@ export const cuentas: Cuentas = {
   },
 };
 
+// Deactivating turns off the person's cards (the boxes only accept 'activo') and swaps the
+// password for random bytes, which ends their sessions. Reactivating turns the cards back on;
+// web login needs a new password from an admin. false if the user doesn't exist.
+export async function cambiarEstatus(idUsuario: string, activo: boolean) {
+  pool ??= conectar();
+  const db = await pool.getConnection();
+  try {
+    await db.beginTransaction();
+    const [u] = await db.query<RowDataPacket[]>("SELECT 1 FROM Usuario WHERE idUsuario = ? FOR UPDATE", [idUsuario]);
+    if (!u.length) {
+      await db.rollback();
+      return false;
+    }
+    await db.query("UPDATE RFID SET estatus = ? WHERE idUsuario = ?", [activo ? "activo" : "inactivo", idUsuario]);
+    if (!activo) await db.query("UPDATE Usuario SET hashContrasena = ? WHERE idUsuario = ?", [randomBytes(32), idUsuario]);
+    await db.commit();
+    return true;
+  } catch (e) {
+    await db.rollback().catch(() => {});
+    throw e;
+  } finally {
+    db.release();
+  }
+}
+
 // For the `npm run admin` script.
 export async function guardarAdmin(nombre: string, contrasena: string) {
   const existentes = await cuentas.porNombre(nombre);

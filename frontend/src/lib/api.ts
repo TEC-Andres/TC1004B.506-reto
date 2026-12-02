@@ -105,6 +105,10 @@ export async function cambiarAcceso(idUsuario: Usuario["idUsuario"], rol: Rol, c
   await exigir(await enviar(`${ENDPOINTS.usuarios}/${idUsuario}/acceso`, { rol, contrasena }, "PUT"));
 }
 
+export async function cambiarEstatus(idUsuario: Usuario["idUsuario"], activo: boolean) {
+  await exigir(await enviar(`${ENDPOINTS.usuarios}/${idUsuario}/estatus`, { activo }, "PUT"));
+}
+
 export async function cambiarFoto(foto: string) {
   await exigir(await enviar("mi-foto", { foto }, "PUT"));
 }

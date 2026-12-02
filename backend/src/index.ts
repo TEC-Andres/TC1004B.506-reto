@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 import prisma from "./lib/prisma.js";
 import { rutas } from "./lib/auth.js";
 import { leerFoto, SinBucket, TIPOS, type Extension } from "./lib/fotos.js";
-import { cambiarFoto, crearUsuario, cuentas, leerTabla } from "./lib/toolnest.js";
+import { cambiarEstatus, cambiarFoto, crearUsuario, cuentas, leerTabla } from "./lib/toolnest.js";
 import { leerImagen, REGLA_FOTO, validarUsuario } from "./lib/usuario.js";
 
 dotenv.config();
@@ -26,6 +26,19 @@ app.use(sesion.requiereSesion);
 app.get("/sesion", sesion.quienSoy);
 app.put("/mi-contrasena", express.json(), sesion.cambiarContrasena);
 app.put("/usuarios/:id/acceso", sesion.soloAdmin, express.json(), sesion.cambiarAcceso);
+app.put("/usuarios/:id/estatus", sesion.soloAdmin, express.json(), async (req, res) => {
+  const { activo } = req.body ?? {};
+  if (typeof activo !== "boolean") return void res.status(400).json({ error: "Indica si la cuenta queda activa." });
+  // so there is always an admin left
+  if (req.params.id === res.locals.sesion.idUsuario) return void res.status(400).json({ error: "No puedes desactivar tu propia cuenta." });
+  try {
+    if (!(await cambiarEstatus(req.params.id, activo))) return void res.status(404).json({ error: "Ese usuario no existe." });
+    res.sendStatus(204);
+  } catch (e) {
+    console.error("ToolNest estatus:", e);
+    res.status(502).json({ error: "ToolNest database error" });
+  }
+});
 app.post("/usuarios", sesion.soloAdmin, express.json({ limit: "1mb" }));
 // Anyone signed in can change their own picture.
 app.put("/mi-foto", express.json({ limit: "1mb" }), async (req, res) => {
