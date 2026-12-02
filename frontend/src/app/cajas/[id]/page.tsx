@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useData } from "@/components/DataProvider";
+import { BusquedaFiltros, CHIPS_ACTIVIDAD, filtrosActividad } from "@/components/BusquedaActividad";
 import { ActividadPaginada, CajaFlags, EstadoHerramientaBadge, Ubicacion } from "@/components/domain";
 import { Sparkline } from "@/components/Sparkline";
 import { Badge, Card, Empty, Estado, Icon, PageHeader, td, th } from "@/components/ui";
-import { accesosDe, actividad, controladorDe, fmtDia, fmtFecha, hace, lecturasDe } from "@/lib/derive";
+import { accesosDe, actividad, controladorDe, filtrarActividad, type Actividad, fmtDia, fmtFecha, hace, lecturasDe } from "@/lib/derive";
 
 export default function CajaDetalle() {
   const { id } = useParams<{ id: string }>();
@@ -94,7 +95,7 @@ export default function CajaDetalle() {
           </Card>
 
           <Card title="Actividad de la caja" flush>
-            <ActividadPaginada items={feed} ix={ix} showCaja={false} />
+            <ActividadCaja feed={feed} />
           </Card>
         </div>
 
@@ -180,6 +181,28 @@ export default function CajaDetalle() {
           </Card>
         </div>
       </div>
+    </>
+  );
+}
+
+// Box and team are fixed on this page, so only the other qualifiers are offered.
+function ActividadCaja({ feed }: { feed: Actividad[] }) {
+  const { data, ix } = useData();
+  const [q, setQ] = useState("");
+  const filtros = useMemo(() => {
+    const f = filtrosActividad(feed, data);
+    delete f.box;
+    delete f.team;
+    return f;
+  }, [feed, data]);
+  const rows = useMemo(() => filtrarActividad(feed, q, ix), [feed, q, ix]);
+  return (
+    <>
+      <div className="border-b border-line px-5 pt-4">
+        <BusquedaFiltros value={q} onChange={setQ} filtros={filtros} label="Buscar en la actividad de la caja"
+          chips={CHIPS_ACTIVIDAD} placeholder='Buscar… type:access author:"María"' />
+      </div>
+      <ActividadPaginada key={q} items={rows} ix={ix} showCaja={false} />
     </>
   );
 }

@@ -95,6 +95,9 @@ export type Actividad = {
   titulo: string;
   detalle: string | null;
   tono: Tono;
+  epc?: string; // inventario: tag read
+  autor?: string; // acceso: user, historial: author
+  evento?: string; // inventario: deteccion | entrada | salida
 };
 
 // Merges the four log tables into a single newest-first feed.
@@ -106,7 +109,7 @@ export function actividad(d: Data, ix: Ix): Actividad[] {
     items.push({
       key: `a${a.accesoID}`, tipo: "acceso", fecha: a.fechaYHora, cajaID: a.cajaID,
       titulo: `${ok ? "Acceso autorizado" : "Acceso denegado"}: ${u?.nombreDeUsuario ?? `tarjeta ${a.codigoLeido}`}`,
-      detalle: a.motivo, tono: ok ? "ok" : "bad",
+      detalle: a.motivo, tono: ok ? "ok" : "bad", autor: u?.nombreDeUsuario,
     });
   }
   for (const e of d.eventosInventario) {
@@ -116,6 +119,7 @@ export function actividad(d: Data, ix: Ix): Actividad[] {
       key: `i${e.eventoInventarioID}`, tipo: "inventario", fecha: e.fechaYHora, cajaID: ix.cajaDeSensor(e.sensorID),
       titulo: `${verbo}: ${nombre ?? "etiqueta desconocida"}`, detalle: `EPC ${e.epcLeido}`,
       tono: e.tipoEvento === "salida" ? "warn" : nombre ? "neutral" : "bad",
+      epc: e.epcLeido, evento: e.tipoEvento,
     });
   }
   for (const e of d.eventosActuadores) {
@@ -129,10 +133,88 @@ export function actividad(d: Data, ix: Ix): Actividad[] {
   for (const h of d.historial) {
     items.push({
       key: `h${h.historialID}`, tipo: "historial", fecha: h.fechaYHoraDeCambio, cajaID: h.cajaID,
-      titulo: h.registroDeCambio, detalle: `por ${h.autor}`, tono: "neutral",
+      titulo: h.registroDeCambio, detalle: `por ${h.autor}`, tono: "neutral", autor: h.autor,
     });
   }
   return items.sort(newestFirst((x) => x.fecha));
+}
+
+const CALIFICADORES = /(\w+):("[^"]*"|\S*)/g;
+const TIPO_ALIAS: Record<string, TipoActividad> = { access: "acceso", inventory: "inventario", actuator: "actuador", change: "historial" };
+const EVENTO_ALIAS: Record<string, string> = { entry: "entrada", exit: "salida", detection: "deteccion" };
+const ESTADO_ALIAS: Record<string, boolean | null> = { in: true, out: false, unread: null };
+
+// Search qualifiers per page (English, GitHub-style: `type:access author:"María" free text`).
+export const CLAVES_ACTIVIDAD = ["type", "event", "rfid", "author", "team", "box"] as const;
+export const CLAVES_HERRAMIENTAS = ["status", "box", "team", "category", "rfid", "holder"] as const;
+
+function parseBusqueda(q: string, claves: readonly string[]) {
+  const f: Record<string, string> = {};
+  const texto = q.replace(CALIFICADORES, (m, k: string, v: string) => {
+    k = k.toLowerCase();
+    if (!claves.includes(k)) return m;
+    f[k] = v.replace(/^"|"$/g, "").toLowerCase();
+    return " ";
+  }).trim().toLowerCase();
+  return { f, texto };
+}
+
+// Values match by prefix/substring so results narrow while the user is still typing.
+const prefijo = <T,>(alias: Record<string, T>, v: string) => Object.entries(alias).find(([k]) => k.startsWith(v))?.[1];
+const incluye = (campo: string | undefined | null, v: string) => !!campo?.toLowerCase().includes(v);
+
+export function filtrarActividad(items: Actividad[], q: string, ix: Ix) {
+  const { f, texto } = parseBusqueda(q, CLAVES_ACTIVIDAD);
+  const tipo = f.type ? prefijo(TIPO_ALIAS, f.type) : undefined;
+  const evento = f.event ? prefijo(EVENTO_ALIAS, f.event) : undefined;
+  return items.filter((a) => {
+    const caja = a.cajaID == null ? undefined : ix.caja.get(a.cajaID);
+    return (!f.type || a.tipo === tipo) &&
+      (!f.event || a.evento === evento) &&
+      (!f.rfid || incluye(a.epc, f.rfid)) &&
+      (!f.author || incluye(a.autor, f.author)) &&
+      (!f.box || incluye(caja?.nombreDeCaja, f.box)) &&
+      (!f.team || incluye(ix.equipo.get(caja?.equipoID ?? -1)?.nombreDeEquipo, f.team)) &&
+      (!texto || `${a.titulo} ${a.detalle ?? ""}`.toLowerCase().includes(texto));
+  });
+}
+
+export function filtrarHerramientas(inv: EstadoHerramienta[], q: string, ix: Ix) {
+  const { f, texto } = parseBusqueda(q, CLAVES_HERRAMIENTAS);
+  const estado = f.status ? prefijo(ESTADO_ALIAS, f.status) : undefined;
+  return inv.filter((h) => {
+    const caja = h.cajaID == null ? undefined : ix.caja.get(h.cajaID);
+    const o = h.objeto;
+    return (!f.status || h.dentro === estado) &&
+      (!f.box || incluye(caja?.nombreDeCaja, f.box)) &&
+      (!f.team || incluye(ix.equipo.get(caja?.equipoID ?? -1)?.nombreDeEquipo, f.team)) &&
+      (!f.category || incluye(o?.categoria, f.category)) &&
+      (!f.rfid || incluye(h.etiqueta.epc, f.rfid)) &&
+      (!f.holder || incluye(h.custodio?.usuario?.nombreDeUsuario, f.holder)) &&
+      (!texto || `${o?.nombreDeObjeto ?? ""} ${o?.categoria ?? ""} ${o?.fabricante ?? ""} ${h.etiqueta.epc}`.toLowerCase().includes(texto));
+  });
+}
+
+export type Sugerencia = { clave: string; valor: string | null }; // valor null: suggests the qualifier itself
+
+// Autocomplete for the last token of the query: qualifier names, values for `clave:parcial`, or values matching plain text.
+export function sugerir(token: string, fuentes: Record<string, { valores: string[] }>): Sugerencia[] {
+  const claves = Object.keys(fuentes);
+  const i = token.indexOf(":");
+  if (i >= 0) {
+    const clave = token.slice(0, i).toLowerCase();
+    if (!claves.includes(clave)) return [];
+    const parcial = token.slice(i + 1).replace(/^"/, "").replace(/"$/, "").toLowerCase();
+    return fuentes[clave].valores
+      .filter((v) => v.toLowerCase().includes(parcial) && v.toLowerCase() !== parcial)
+      .slice(0, 8).map((valor) => ({ clave, valor }));
+  }
+  const t = token.toLowerCase();
+  const porClave = claves.filter((c) => c.startsWith(t)).map((clave): Sugerencia => ({ clave, valor: null }));
+  const porValor = t.length < 2 ? [] : claves.flatMap((clave) =>
+    fuentes[clave].valores.filter((v) => v.toLowerCase().includes(t)).slice(0, 3).map((valor): Sugerencia => ({ clave, valor })),
+  ).slice(0, 6);
+  return [...porClave, ...porValor];
 }
 
 export function resumenCaja(caja: Caja, inv: EstadoHerramienta[]) {
