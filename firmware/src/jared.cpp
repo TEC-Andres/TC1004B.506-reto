@@ -1,83 +1,60 @@
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <ESP8266WiFi.h>
-#include <LiquidCrystal_I2C.h>
-#include <SoftwareSerial.h>
-#include <Wire.h>
 
 #include "BinarySerialization.h"
+#include "CajaProtocolo.h"
+#include "PuertaHf.h"
 #include "Tarjetas.h"
-#include "RfidDoor.h"
-#include "YRM100.h"
 #include "helperSQL.h"   // leerTarjetas (WiFi and DB credentials in secrets.h)
 
 // ========================================
-// TOOLNEST - CAJA RFID (manda su estado de 128 bits al master)
+// TOOLNEST - NODO RFID (tarjeta HF + servo)
+//   - Valida la tarjeta contra la lista de la base de datos.
+//   - Abre el servo con una tarjeta valida y avisa a los otros nodos (CajaProtocolo).
+//   - Cierra el servo cuando el nodo de sensores confirma que la puerta se cerro,
+//     cuando suena una alarma, o si nadie abrio en VENTANA_APERTURA_MS.
+//   - Manda su estado de 128 bits al master (base de datos), como antes.
 // ========================================
 
 const uint8_t CONTROLADOR_ID = 2;   // dieguito es el 1
 const uint8_t CANAL_ESPNOW = 1;     // debe coincidir con master y con el canal del router
 const unsigned long INTERVALO_ENVIO = 500;   // el master marca offline tras 3 s sin datos
-// Una lectura HF se repite ~1 s (por si se pierde un paquete) y luego se borra, asi el master
+// Una lectura se repite ~1 s (por si se pierde un paquete) y luego se borra, asi el master
 // la cuenta una sola vez y la misma tarjeta otra vez despues cuenta como lectura nueva.
 const unsigned long MANTENER_TARJETA = 1000;
+const unsigned long REENVIO_ACCESO_MS = 200;
+const unsigned long SIN_SENSORES_MS = 2000;      // sin noticias del nodo de sensores = no sabemos nada de la puerta
+const unsigned long SERVO_MAX_ABIERTO_MS = 60000;  // tope por si el sensor falla con la puerta abierta
 
 // ---------------- Conexiones del NodeMCU ----------------
 //  MFRC522 (SPI)   SCK  -> D5      MISO -> D6      MOSI -> D7
 //                  SDA  -> D8      RST  -> D0
-//  LCD I2C         SDA  -> D2      SCL  -> D1
-//  YRM100          TXD  -> D4      RXD  -> D3      EN -> 3.3V
 //  Servo           senal -> RX (GPIO3)
 const uint8_t SS_PIN = D8;
 const uint8_t RST_PIN = D0;
-const uint8_t LCD_SDA_PIN = D2;
-const uint8_t LCD_SCL_PIN = D1;
-const uint8_t UHF_RX_PIN = D4;  // el NodeMCU recibe del TXD del YRM100
-const uint8_t UHF_TX_PIN = D3;  // el NodeMCU manda al RXD del YRM100
 const uint8_t SERVO_PIN = 3;    // pin "RX" de la placa (GPIO3)
 
-const uint32_t USB_BAUD = 115200;
-const uint32_t UHF_BAUD_FABRICA = 115200;  // velocidad con la que viene el YRM100
-const uint32_t UHF_BAUD = 38400;           // mas lenta: el WiFi no corrompe el SoftwareSerial
-const int UHF_RX_BUFFER = 512;             // grande, para no perder bytes mientras se escribe la LCD
-
-SoftwareSerial uhfSerial;
-YRM100 uhf(uhfSerial);
-LiquidCrystal_I2C lcd(0x27, 16, 2);
-RfidDoor door(SS_PIN, RST_PIN, SERVO_PIN, uhf, lcd);
+PuertaHf puerta(SS_PIN, RST_PIN, SERVO_PIN);
 
 EstadoNodo estado{};
 unsigned long ultimoEnvio = 0;
 unsigned long ultimaTarjeta = 0;
 
-// ---------------- YRM100 ----------------
+// Acceso que se esta repitiendo hacia los otros nodos
+CajaProtocolo::Mensaje ultimoAcceso{};
+uint8_t accesoSeq = 0;
+uint8_t reenviosPendientes = 0;
+unsigned long ultimoReenvio = 0;
 
-void openUhfSerial(uint32_t baud) {
-    static bool abierto = false;
-    if (abierto) uhfSerial.end();
-    abierto = true;
-    uhfSerial.begin(baud, SWSERIAL_8N1, UHF_RX_PIN, UHF_TX_PIN, false, UHF_RX_BUFFER);
-}
+// Lo que dice el nodo de sensores
+bool cajaAbierta = false;
+uint8_t cajaAlarma = CajaProtocolo::ALARMA_NINGUNA;
+unsigned long ultimaCaja = 0;
 
-// Deja el YRM100 trabajando a UHF_BAUD. Se hace con el WiFi apagado.
-void beginUhfSerial() {
-    openUhfSerial(UHF_BAUD);
-    if (uhf.begin()) return;
-
-    openUhfSerial(UHF_BAUD_FABRICA);
-    if (!uhf.begin()) {
-        Serial.println("YRM100 no responde a ninguna velocidad");
-        return;
-    }
-
-    uhf.setBaudRate(UHF_BAUD);
-    delay(100);
-    openUhfSerial(UHF_BAUD);
-    if (!uhf.begin()) {
-        openUhfSerial(UHF_BAUD_FABRICA);  // no acepto el cambio: se queda a 115200
-        Serial.println("YRM100 sigue a 115200");
-    }
-}
+// Servo
+bool vistaAbierta = false;          // desde que se desbloqueo, ya se vio la puerta abierta
+unsigned long servoAbiertoDesde = 0;
 
 // ---------------- TARJETAS AUTORIZADAS ----------------
 // Read from the database over WiFi (no master needed). The last list is kept in flash,
@@ -95,6 +72,34 @@ struct Guardado {
 
 Tarjetas::Lista permitidas{};
 
+// true: la lista sale de la base de datos por WiFi (y el nodo se mueve al canal del router).
+// false: solo valen las tarjetas de TARJETAS_FIJAS, sin WiFi.
+const bool USAR_BASE_DE_DATOS = false;
+
+struct TarjetaFija {
+    const char *uid;      // 8 digitos hex (RFID.tarjetaID)
+    const char *nombre;   // maximo 16 caracteres (una linea de la LCD)
+};
+const TarjetaFija TARJETAS_FIJAS[] = {
+    {"72028DC3", "Jared"},
+    {"526B84C3", "Diego"},
+    {"0F5E4483", "Andres"},
+};
+
+void cargarTarjetasFijas() {
+    permitidas = {};
+    for (const TarjetaFija &f : TARJETAS_FIJAS) {
+        Tarjetas::Tarjeta t{};
+        if (!Tarjetas::desdeHex(f.uid, t) || permitidas.n >= Tarjetas::MAX_TARJETAS) {
+            Serial.printf("Tarjeta fija invalida: %s\n", f.uid);
+            continue;
+        }
+        strlcpy(t.nombre, f.nombre, sizeof t.nombre);
+        permitidas.tarjetas[permitidas.n++] = t;
+    }
+    Serial.printf("Tarjetas fijas: %u\n", permitidas.n);
+}
+
 void cargarTarjetas() {
     static Guardado g;
     EEPROM.begin(sizeof g);
@@ -105,8 +110,8 @@ void cargarTarjetas() {
 
 void actualizarTarjetas() {
     static uint32_t ultima = 0, espera = 0;
-    // The query blocks, so never while the door is open.
-    if (door.abierta() || WiFi.status() != WL_CONNECTED || millis() - ultima < espera) return;
+    // The query blocks, so never while the door is unlocked.
+    if (!USAR_BASE_DE_DATOS || puerta.abierta() || cajaAbierta || WiFi.status() != WL_CONNECTED || millis() - ultima < espera) return;
 
     static Tarjetas::Lista nueva;
     const bool ok = helperSQL::leerTarjetas(CONTROLADOR_ID, nueva);
@@ -129,59 +134,126 @@ void actualizarTarjetas() {
 
 const char *identificar(const uint8_t *id, uint8_t len) { return Tarjetas::buscar(permitidas, id, len); }
 
-// ---------------- ENVIO AL MASTER ----------------
+// ---------------- ENVIO ----------------
 
 void enviarEstado() {
     if (!BinarySerialization::enviar(estado)) Serial.println("ESP-NOW: envio fallo");
 }
 
-// Cada deteccion (HF o UHF) actualiza el estado y se manda de inmediato.
-void onDoorEvent(const char* source, const String& id, const char*, bool authorized) {
-    BinarySerialization::ponerTarjeta(estado, id.c_str());  // UID HF o EPC UHF completo
-    estado.origenUhf = strcmp(source, "UHF") == 0;
-    estado.autorizado = authorized;
+// Cada lectura: al master (base de datos) y a los otros nodos (pantalla, sensores).
+void onTarjeta(const char *uid, const char *nombre, bool autorizado) {
+    BinarySerialization::ponerTarjeta(estado, uid);
+    estado.origenUhf = 0;
+    estado.autorizado = autorizado;
     enviarEstado();
     ultimoEnvio = ultimaTarjeta = millis();
+
+    ultimoAcceso = CajaProtocolo::acceso(++accesoSeq, autorizado ? CajaProtocolo::ACCESO_VALIDO : CajaProtocolo::ACCESO_DENEGADO,
+                                         autorizado ? nombre : "");
+    CajaProtocolo::enviar(ultimoAcceso);
+    reenviosPendientes = CajaProtocolo::REENVIOS_ACCESO;
+    ultimoReenvio = millis();
+
+    // Con la puerta ya abierta (o en alarma) no hay nada que desbloquear.
+    if (autorizado && !cajaAbierta && cajaAlarma == CajaProtocolo::ALARMA_NINGUNA) {
+        puerta.abrir();
+        servoAbiertoDesde = millis();
+        vistaAbierta = false;
+    }
+}
+
+void repetirAcceso() {
+    if (!reenviosPendientes || millis() - ultimoReenvio < REENVIO_ACCESO_MS) return;
+    ultimoReenvio = millis();
+    reenviosPendientes--;
+    CajaProtocolo::enviar(ultimoAcceso);
+}
+
+// ---------------- NODO DE SENSORES ----------------
+
+void leerCaja() {
+    CajaProtocolo::Mensaje m;
+    while (CajaProtocolo::recibir(m)) {
+        if (m.tipo != CajaProtocolo::TIPO_CAJA) continue;
+        cajaAbierta = m.valor;
+        cajaAlarma = m.alarma;
+        ultimaCaja = millis();
+    }
+    if (millis() - ultimaCaja > SIN_SENSORES_MS) {   // sin sensores: no sabemos nada de la puerta
+        cajaAbierta = false;
+        cajaAlarma = CajaProtocolo::ALARMA_NINGUNA;
+    }
+}
+
+void actualizarServo() {
+    if (!puerta.abierta()) return;
+    const uint32_t ahora = millis();
+
+    if (cajaAlarma != CajaProtocolo::ALARMA_NINGUNA) {   // alarma: cerrar de inmediato
+        puerta.cerrar();
+        Serial.println("Servo cerrado por alarma");
+        return;
+    }
+    if (cajaAbierta) vistaAbierta = true;
+    else if (vistaAbierta) {                              // se abrio y ya se cerro de verdad
+        puerta.cerrar();
+        Serial.println("Servo cerrado: la puerta se cerro");
+        return;
+    }
+    if (!vistaAbierta && ahora - servoAbiertoDesde >= CajaProtocolo::VENTANA_APERTURA_MS) {
+        puerta.cerrar();                                  // nadie abrio la puerta
+        Serial.println("Servo cerrado: nadie abrio");
+    } else if (ahora - servoAbiertoDesde >= SERVO_MAX_ABIERTO_MS) {
+        puerta.cerrar();
+        Serial.println("Servo cerrado por tiempo maximo");
+    }
 }
 
 // ---------------- Programa ----------------
 
 void setup() {
     // El pin RX se usa para el servo, asi que el serial USB queda solo para imprimir.
-    Serial.begin(USB_BAUD, SERIAL_8N1, SERIAL_TX_ONLY);
-    delay(2000);
-
-    // Primero el YRM100 con el WiFi apagado, despues ESP-NOW.
-    WiFi.mode(WIFI_OFF);
-    beginUhfSerial();
-
-    Wire.begin(LCD_SDA_PIN, LCD_SCL_PIN);
+    Serial.begin(115200, SERIAL_8N1, SERIAL_TX_ONLY);
+    delay(1000);
 
     estado.controladorID = CONTROLADOR_ID;
-    if (!BinarySerialization::begin(CANAL_ESPNOW)) {
+    if (!BinarySerialization::begin(CANAL_ESPNOW) || !CajaProtocolo::begin()) {
         Serial.println("ESP-NOW fallo, reiniciando");
         delay(1000);
         ESP.restart();
     }
 
-    // Join the router for the database. Not blocking: the box works while it connects.
-    // shortcut: without the router, WiFi scanning can delay ESP-NOW packets to the master
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-    cargarTarjetas();
-    door.onIdentify(identificar);
-    door.onEvent(onDoorEvent);
-    door.begin();  // lector RFID, YRM100, LCD y servo
+    if (USAR_BASE_DE_DATOS) {
+        // Join the router for the database. Not blocking: the box works while it connects.
+        // shortcut: without the router, WiFi scanning can delay ESP-NOW packets to the master
+        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+        cargarTarjetas();
+    } else {
+        cargarTarjetasFijas();
+    }
+    puerta.onIdentify(identificar);
+    puerta.onEvent(onTarjeta);
+    puerta.begin();   // lector HF y servo
 }
 
 void loop() {
     actualizarTarjetas();
-    door.update();
+    puerta.update();
+    leerCaja();
+    actualizarServo();
+    repetirAcceso();
 
-    // Un tag UHF se sigue reportando mientras este en el campo (herramienta dentro de la caja).
-    if (millis() - ultimaTarjeta >= MANTENER_TARJETA && !(estado.origenUhf && door.uhfEnCampo())) {
+    if (millis() - ultimaTarjeta >= MANTENER_TARJETA) {
         estado.tarjetaAlta = estado.tarjetaBaja = 0;
         estado.origenUhf = estado.autorizado = 0;
+    }
+
+    // Para saber que el loop sigue vivo y el lector esta escuchando.
+    static unsigned long ultimoLatidoSerial = 0;
+    if (millis() - ultimoLatidoSerial >= 5000) {
+        ultimoLatidoSerial = millis();
+        Serial.printf("[HF] esperando tarjeta (lector %s, servo %s)\n",
+                      puerta.lectorOk() ? "ok" : "NO RESPONDE", puerta.abierta() ? "abierto" : "cerrado");
     }
 
     // Latido: el master sabe que la caja sigue viva.
