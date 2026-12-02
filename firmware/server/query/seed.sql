@@ -1,4 +1,4 @@
--- Minimum rows so the master's 5 s writes (test/sendMessages/helperSQL.h) land in ToolNest.
+-- Minimum rows so the master's 3 s writes (test/sendMessages/helperSQL.h) land in ToolNest.
 -- identificador = the controladorID each board sends; tipoSensor / tipoActuador = the names
 -- in helperSQL.h. One Controlador per Caja (Controladores.cajaID is UNIQUE).
 -- Run once: mysql ... ToolNest < seed.sql

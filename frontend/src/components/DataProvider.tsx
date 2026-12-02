@@ -2,12 +2,13 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { leerSesion, loadAll, SinSesion, type Source } from "@/lib/api";
+import { leerPulso, leerSesion, loadAll, SinSesion, type Source } from "@/lib/api";
 import { indexes, inventario, type EstadoHerramienta, type Ix } from "@/lib/derive";
 import type { Data, Sesion } from "@/lib/types";
 import { Bienvenida } from "./Bienvenida";
 
-const REFRESH_MS = 30_000;
+const REFRESH_MS = 30_000; // fallback: the pulse below triggers reloads as soon as the DB changes
+const PULSO_MS = 1_000;
 const HABIA_SESION = "toolnest-habia-sesion"; // hint only; the server cookie stays the authority
 
 type Ctx = {
@@ -20,6 +21,7 @@ type Ctx = {
   updatedAt: number;
   refreshing: boolean;
   refresh: () => void;
+  enLinea: Record<string, boolean>; // cajaID -> box is on (DB clock, backend /pulso)
 };
 
 const DataContext = createContext<Ctx | null>(null);
@@ -38,6 +40,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const ultima = useRef(0);
+  const [enLinea, setEnLinea] = useState<Record<string, boolean>>({});
 
   const refresh = useCallback(async () => {
     const mia = ++ultima.current;
@@ -78,11 +81,34 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(id);
   }, [refresh]);
 
+  // One cheap query a second; the 16 tables reload only when a device wrote something new.
+  const conDatos = Boolean(state);
+  useEffect(() => {
+    if (!conDatos) return;
+    let visto: string | null = null;
+    let enCurso = false;
+    const id = setInterval(async () => {
+      if (enCurso) return;
+      enCurso = true;
+      try {
+        const p = await leerPulso();
+        setEnLinea((prev) => (JSON.stringify(prev) === JSON.stringify(p.enLinea) ? prev : p.enLinea));
+        if (visto !== null && p.ultimo !== visto) refresh();
+        visto = p.ultimo;
+      } catch {
+        // demo mode or backend down: the 30 s refresh still runs
+      } finally {
+        enCurso = false;
+      }
+    }, PULSO_MS);
+    return () => clearInterval(id);
+  }, [conDatos, refresh]);
+
   const value = useMemo(() => {
     if (!state) return null;
     const ix = indexes(state.data);
-    return { ...state, ix, inv: inventario(state.data, ix), refreshing, refresh };
-  }, [state, refreshing, refresh]);
+    return { ...state, ix, inv: inventario(state.data, ix), refreshing, refresh, enLinea };
+  }, [state, refreshing, refresh, enLinea]);
 
   const enLanding = pathname === "/";
   useEffect(() => {

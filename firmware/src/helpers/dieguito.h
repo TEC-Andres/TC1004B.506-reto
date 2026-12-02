@@ -23,7 +23,7 @@ const int LED_G = D2;
 const int LED_B = D0;
 
 const bool TCRT_ACTIVO_LOW = true;
-const unsigned long ESTABILIDAD_TCRT = 40;
+const unsigned long ESTABILIDAD_TCRT = 300;   // el TCRT parpadea (mano, vibracion del servo): 40 ms abria y cerraba la puerta
 const unsigned long INTERVALO_LDR = 50;       // analogRead() en cada loop deja sin radio a ESP-NOW
 const unsigned long PAUSA_MELODIA_MS = 5000;  // silencio entre repeticiones de la melodia
 
@@ -68,7 +68,8 @@ const Nota MELODIA_DESBLOQUEO[] = {
   {392, 220}, {0, 260}, {370, 228}, {0, 732}, {330, 224}, {0, 728},
   {294, 228}
 };
-const Nota TONO_ERROR[] = {{300, 200}, {0, 80}, {200, 350}};
+// En el rango donde el buzzer pasivo suena fuerte (200-300 Hz casi no se oia): ti-ti-tuuu
+const Nota TONO_ERROR[] = {{2000, 150}, {0, 80}, {2000, 150}, {0, 80}, {1000, 500}};
 
 #define TOTAL(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -137,7 +138,7 @@ struct Pulso {
 };
 
 const Pulso PITIDO_OK[] = {{true, 100}, {false, 100}, {true, 100}};   // pi-pi: lectura valida
-const Pulso PITIDO_NO[] = {{true, 700}};                              // piiiii: lectura invalida
+const Pulso PITIDO_NO[] = {{true, 150}, {false, 100}, {true, 150}, {false, 100}, {true, 500}};   // pi-pi-piii: lectura invalida
 
 const Pulso* pitido = nullptr;
 uint8_t pitidoN = 0;

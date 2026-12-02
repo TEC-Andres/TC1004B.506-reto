@@ -8,7 +8,7 @@ import { useData } from "./DataProvider";
 
 const SONDEO_MS = 2000;
 // Waits for a card tapped on any box reader after this dialog opened.
-// The master stores every read in Accesos (about every 5 s). No clocks are compared: a new row is a new tap.
+// The master stores every read in Accesos (about every 3 s). No clocks are compared: a new row is a new tap.
 function useTarjetaLeida() {
   const [tarjeta, setTarjeta] = useState<string | null>(null);
   const [error, setError] = useState(false);

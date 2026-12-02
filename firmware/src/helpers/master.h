@@ -98,7 +98,7 @@ Slave *track(const Msg &m, const char *name) {
     return s;
 }
 
-// Decodes one slave packet, stores it for the DB (RAM only; written every 5 s from loop())
+// Decodes one slave packet, stores it for the DB (RAM only; written every 3 s from loop())
 // and prints it when it changed: 30 packets/s on Serial would starve the radio.
 template <class T> void process(const Msg &m, const char *nodo) {
     T e;
@@ -126,6 +126,7 @@ void processBinary(const Msg &m) {
         case BinarySerialization::TIPO_SENSORES: process<BinarySerialization::Sensores>(m, "Sensores"); break;
         case BinarySerialization::TIPO_RFID: process<BinarySerialization::Rfid>(m, "RFID"); break;
         case BinarySerialization::TIPO_INVENTARIO: process<BinarySerialization::Inventario>(m, "Inv"); break;
+        case BinarySerialization::TIPO_EVENTO_INVENTARIO: process<BinarySerialization::EventoInventario>(m, "Inv"); break;
         default: dropped++; break;   // unknown tipo
     }
 }

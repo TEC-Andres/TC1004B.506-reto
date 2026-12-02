@@ -26,11 +26,30 @@ void InventarioUhf::update() {
         Epc e;
         e.len = tag.epcLength < MAX_EPC ? tag.epcLength : MAX_EPC;
         memcpy(e.bytes, tag.epc, e.len);
-        if (e.len == 0 || contiene(_leidos, _nLeidos, e)) continue;
+        if (e.len == 0) continue;
 
-        if (_nLeidos < MAX_TAGS) _leidos[_nLeidos++] = e;
-        else Serial.println("[UHF] inventario lleno, tag ignorado");
+        uint8_t i = 0;
+        while (i < _nLeidos && !(_leidos[i] == e)) i++;
+        if (i == _nLeidos) {
+            if (_nLeidos == MAX_TAGS) {
+                Serial.println("[UHF] inventario lleno, tag ignorado");
+                continue;
+            }
+            _leidos[_nLeidos++] = e;
+        }
+        _vistoEn[i] = millis();
     }
+}
+
+void InventarioUhf::olvidarSinLeer(uint32_t ms) {
+    const uint32_t ahora = millis();
+    uint8_t quedan = 0;
+    for (uint8_t i = 0; i < _nLeidos; i++) {
+        if (ahora - _vistoEn[i] > ms) continue;
+        _leidos[quedan] = _leidos[i];
+        _vistoEn[quedan++] = _vistoEn[i];
+    }
+    _nLeidos = quedan;
 }
 
 void InventarioUhf::fijarBase() {

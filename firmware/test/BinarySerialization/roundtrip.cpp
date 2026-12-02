@@ -67,5 +67,27 @@ int main() {
     forEachField(vd, [&](const char *, uint64_t, uint8_t) { campos++; });
     assert(campos == 8);
 
+    // EventoInventario: 96-bit EPC and a short one survive, hex keeps the EPC's length
+    const uint8_t epc[12] = {0xE2, 0x80, 0x68, 0x94, 0x00, 0x00, 0x50, 0xAA, 0xBB, 0xCC, 0xDD, 0xEF};
+    EventoInventario ev{};
+    ev.controladorID = 3;
+    ev.seq = 200;
+    ev.entrada = 1;
+    putEpc(ev, epc, 12);
+    serialize(ev, b);
+    EventoInventario evd;
+    assert(packetType(b) == TIPO_EVENTO_INVENTARIO && deserialize(b, evd));
+    char epcHex[25];
+    epcToHex(evd, epcHex);
+    assert(evd.controladorID == 3 && evd.seq == 200 && evd.entrada == 1 && strcmp(epcHex, "E2806894000050AABBCCDDEF") == 0);
+    putEpc(ev, epc, 4);
+    epcToHex(ev, epcHex);
+    assert(strcmp(epcHex, "E2806894") == 0);
+
+    // Rfid: servo bit after the UID
+    r.servoAbierto = 1;
+    serialize(r, b);
+    assert(deserialize(b, rd) && rd.servoAbierto == 1 && rd.tarjeta == 0xED5A1906);
+
     std::puts("roundtrip OK");
 }

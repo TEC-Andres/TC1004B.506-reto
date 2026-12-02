@@ -2,12 +2,13 @@
 #   helperSQL: everything the master needs to store the slaves' data in ToolNest (MySQL).
 #
 #   record() is called for every packet (every 0.1 s per slave) and only touches RAM.
-#   flush() is called from loop(); every 5 s it turns the accumulated window into a few
+#   flush() is called from loop(); every 3 s it turns the accumulated window into a few
 #   multi-row statements (one round trip per table, not one per packet):
 #     LecturasSensores   1 row per sensor per window: average luz, % of time with object,
 #                        tools in the box (YRM100, from the inventory node)
-#     Caja               current lights / alarm state
+#     Caja               current lights / alarm / locked state (locked = RFID servo closed)
 #     Accesos            1 row per HF card read
+#     EventosInventario  1 row per tool placed (entrada) or taken (salida), from the YRM100
 #     EventosActuadores  1 row per actuator change (on/off), not per sample
 #   The RFID box also uses this file (readCards) to read its own allowed cards.
 #   Rows are matched to the DB by controladorID in Controladores.identificador (a comma
@@ -33,10 +34,12 @@
 
 namespace helperSQL {
 
-constexpr uint32_t INTERVALO_MS = 5000;   // one DB round per 5 s
+constexpr uint32_t INTERVALO_MS = 3000;   // one DB round per 3 s
+constexpr uint32_t EVENTO_MS = 1000;      // sooner when a card, servo, alarm or tool event is waiting
 constexpr uint8_t MAX_NODOS = 8;
 constexpr uint8_t MAX_ACCESOS = 16;       // card/tag reads per window
-constexpr uint8_t MAX_CAMBIOS = 32;       // actuator changes per window
+constexpr uint8_t MAX_CAMBIOS = 32;
+constexpr uint8_t MAX_MOVIMIENTOS = 64;   // tools placed/taken per window       // actuator changes per window
 
 // Names the DB rows must use (Sensores.tipoSensor / Actuadores.tipoActuador).
 constexpr const char *SENSOR_LDR = "LDR";
@@ -53,17 +56,28 @@ struct Nodo {             // one controller
     BinarySerialization::Sensores previo;   // last packet, kept across windows to detect changes
     uint32_t tarjetaPrevia;                 // RFID: the box repeats a read ~1 s, count it once
     BinarySerialization::Inventario inventario;   // last inventory packet
+    bool rfidConocido;    // servoAbierto is valid (first RFID packet only seeds it)
+    bool servoAbierto;
+    bool seqInvVisto;     // inventory events are repeated; seqInv drops the repeats
+    uint8_t seqInv;
     uint16_t muestras;    // ---- reset every window ----
     uint32_t sumaLuz;
     uint16_t conObjeto;
     bool huboAlarma;
     bool hayInventario;
+    bool hayRfid;
 };
 
 struct Acceso {
     uint8_t ctrl, autorizado;
     uint32_t t;
     char hex[9];
+};
+
+struct Movimiento {      // one tool placed in / taken from the box
+    uint8_t ctrl, entrada;
+    uint32_t t;
+    char epc[25];
 };
 
 struct Cambio {
@@ -79,6 +93,8 @@ struct Ventana {
     uint8_t nAccesos;
     Cambio cambios[MAX_CAMBIOS];
     uint8_t nCambios;
+    Movimiento movimientos[MAX_MOVIMIENTOS];
+    uint8_t nMovimientos;
     uint16_t perdidos;    // events that didn't fit
 };
 
@@ -181,18 +197,34 @@ inline void record(const BinarySerialization::Sensores &e) {
 inline void record(const BinarySerialization::Rfid &e) {
     Nodo *n = findNode(e.controladorID);
     if (!n) { ventana.perdidos++; return; }
+    const uint32_t t = millis();
     // The box repeats a read for ~1 s and then sends 0, so a read counts once.
     if (e.tarjeta && e.tarjeta != n->tarjetaPrevia) {
-        const uint32_t t = millis();
         if (ventana.nAccesos == MAX_ACCESOS) ventana.perdidos++;
         else {
             Acceso &a = ventana.accesos[ventana.nAccesos++];
             a = {uint8_t(e.controladorID), uint8_t(e.autorizado), t, {}};
             BinarySerialization::uidToHex(e.tarjeta, a.hex);
         }
-        if (e.autorizado) logChange(e.controladorID, t, ACT_SERVO, "abrir");
     }
     n->tarjetaPrevia = e.tarjeta;
+
+    if (n->rfidConocido && e.servoAbierto != n->servoAbierto)
+        logChange(e.controladorID, t, ACT_SERVO, e.servoAbierto ? "abrir" : "cerrar");
+    n->servoAbierto = e.servoAbierto;
+    n->rfidConocido = n->hayRfid = true;
+}
+
+inline void record(const BinarySerialization::EventoInventario &e) {
+    Nodo *n = findNode(e.controladorID);
+    if (!n) { ventana.perdidos++; return; }
+    if (n->seqInvVisto && e.seq == n->seqInv) return;   // repeat of the same event
+    n->seqInvVisto = true;
+    n->seqInv = e.seq;
+    if (ventana.nMovimientos == MAX_MOVIMIENTOS) { ventana.perdidos++; return; }
+    Movimiento &m = ventana.movimientos[ventana.nMovimientos++];
+    m = {uint8_t(e.controladorID), uint8_t(e.entrada), millis(), {}};
+    BinarySerialization::epcToHex(e, m.epc);
 }
 
 inline void record(const BinarySerialization::Inventario &e) {
@@ -202,7 +234,16 @@ inline void record(const BinarySerialization::Inventario &e) {
     n->hayInventario = true;
 }
 
-// ---------------- Envio (cada 5 s, desde loop) ----------------
+// ---------------- Envio (cada 3 s, desde loop) ----------------
+
+// Puts events MySQL didn't take back in the window, so the next round retries them.
+// t is kept, so their fechaYHora stays right.
+template <class T, uint8_t N> void requeue(T (&dst)[N], uint8_t &n, const T *src, uint8_t m) {
+    for (uint8_t i = 0; i < m; i++) {
+        if (n == N) { ventana.perdidos++; continue; }
+        dst[n++] = src[i];
+    }
+}
 
 // Values are only numbers and hex the master generated, never text from the packet,
 // so nothing here can inject SQL.
@@ -241,21 +282,28 @@ inline void updateBoxes(const Ventana &v) {
     String q;
     for (uint8_t i = 0; i < v.nNodos; i++) {
         const Nodo &n = v.nodos[i];
-        if (!n.muestras) continue;
+        if (!n.muestras && !n.hayRfid) continue;
         const bool luces = n.previo.ledRojo || n.previo.ledVerde || n.previo.ledAzul;
+        // NULL = this board doesn't know (sensor boards have no servo, the RFID board no lights)
         q += q.length() ? "," : "";
-        q += "ROW('" + String(n.id) + "'," + (luces ? "1," : "0,") + (n.huboAlarma ? "1)" : "0)");
+        q += "ROW('" + String(n.id) + "'," + (!n.muestras ? "NULL," : luces ? "1," : "0,") +
+             (!n.muestras ? "NULL," : n.huboAlarma ? "1," : "0,") +
+             (!n.hayRfid ? "NULL)" : n.servoAbierto ? "1)" : "0)");
     }
     if (!q.length()) return;
     // Several boards can share one box: OR their flags so one board's 0 doesn't hide another's 1.
-    execute("UPDATE Caja k JOIN (SELECT c.cajaID, MAX(v.luces) AS luces, MAX(v.alarma) AS alarma FROM (VALUES " + q +
-             ") AS v(ctrl, luces, alarma) JOIN Controladores c ON FIND_IN_SET(v.ctrl, c.identificador) "
+    // MAX skips NULLs; COALESCE keeps the stored value when no board in the box knows it.
+    execute("UPDATE Caja k JOIN (SELECT c.cajaID, MAX(v.luces) AS luces, MAX(v.alarma) AS alarma, "
+             "MAX(v.abierta) AS abierta FROM (VALUES " + q +
+             ") AS v(ctrl, luces, alarma, abierta) JOIN Controladores c ON FIND_IN_SET(v.ctrl, c.identificador) "
              "GROUP BY c.cajaID) x ON x.cajaID = k.cajaID "
-             "SET k.tieneLucesEncendidas = x.luces, k.estaActivaProtocoloDeAlarma = x.alarma");
+             "SET k.tieneLucesEncendidas = COALESCE(x.luces, k.tieneLucesEncendidas), "
+             "k.estaActivaProtocoloDeAlarma = COALESCE(x.alarma, k.estaActivaProtocoloDeAlarma), "
+             "k.estaBloqueada = COALESCE(NOT x.abierta, k.estaBloqueada)");
 }
 
-inline void insertAccesses(const Ventana &v, uint32_t ahora) {
-    if (!v.nAccesos) return;
+inline bool insertAccesses(const Ventana &v, uint32_t ahora) {
+    if (!v.nAccesos) return true;
     String q;
     for (uint8_t i = 0; i < v.nAccesos; i++) {
         const Acceso &a = v.accesos[i];
@@ -265,7 +313,7 @@ inline void insertAccesses(const Ventana &v, uint32_t ahora) {
         q += ")";
     }
     // tarjetaID is a FK to RFID: set only when the card is registered, codigoLeido always.
-    execute("INSERT INTO Accesos (accesoID, cajaID, tarjetaID, codigoLeido, resultado, motivo, fechaYHora) "
+    return execute("INSERT INTO Accesos (accesoID, cajaID, tarjetaID, codigoLeido, resultado, motivo, fechaYHora) "
              "SELECT UUID(), c.cajaID, r.tarjetaID, v.codigo, v.resultado, "
              "CONCAT('HF: ', COALESCE(u.nombreDeUsuario, 'Desconocida')), NOW() - INTERVAL v.edad SECOND "
              "FROM (VALUES " + q + ") AS v(ctrl, codigo, resultado, edad) "
@@ -274,8 +322,29 @@ inline void insertAccesses(const Ventana &v, uint32_t ahora) {
              "LEFT JOIN Usuario u ON u.idUsuario = r.idUsuario");
 }
 
-inline void insertChanges(const Ventana &v, uint32_t ahora) {
-    if (!v.nCambios) return;
+// Every read is stored, registered or not, so the dashboard shows unknown tags in their box
+// and offers to name them. Needs epcLeido without a FK to EtiquetasHerramienta (createDB.sql).
+inline bool insertInventory(const Ventana &v, uint32_t ahora) {
+    if (!v.nMovimientos) return true;
+    String q;
+    q.reserve(v.nMovimientos * 50);
+    for (uint8_t i = 0; i < v.nMovimientos; i++) {
+        const Movimiento &m = v.movimientos[i];
+        q += i ? "," : "";
+        q += "ROW('" + String(m.ctrl) + "','" + m.epc + "','" + (m.entrada ? "entrada" : "salida") + "',";
+        appendAge(q, ahora, m.t);
+        q += ")";
+    }
+    return execute("INSERT INTO EventosInventario (eventoInventarioID, sensorID, epcLeido, tipoEvento, fechaYHora) "
+             "SELECT UUID(), s.sensorID, v.epc, v.tipo, NOW() - INTERVAL v.edad SECOND "
+             "FROM (VALUES " + q + ") AS v(ctrl, epc, tipo, edad) "
+             "JOIN Controladores c ON FIND_IN_SET(v.ctrl, c.identificador) "
+             "JOIN Sensores s ON s.controladorID = c.controladorID AND s.tipoSensor = '" + SENSOR_UHF + "' "
+             "AND s.estatus = 'Activado'");
+}
+
+inline bool insertChanges(const Ventana &v, uint32_t ahora) {
+    if (!v.nCambios) return true;
     String q;
     q.reserve(200 + v.nCambios * 60);
     for (uint8_t i = 0; i < v.nCambios; i++) {
@@ -287,7 +356,7 @@ inline void insertChanges(const Ventana &v, uint32_t ahora) {
         appendAge(q, ahora, c.t);
         q += ")";
     }
-    execute("INSERT INTO EventosActuadores (eventoActuadorID, actuadorID, accion, detalle, fechaYHora) "
+    return execute("INSERT INTO EventosActuadores (eventoActuadorID, actuadorID, accion, detalle, fechaYHora) "
              "SELECT UUID(), a.actuadorID, v.accion, v.detalle, NOW() - INTERVAL v.edad SECOND "
              "FROM (VALUES " + q + ") AS v(ctrl, tipo, accion, detalle, edad) "
              "JOIN Controladores c ON FIND_IN_SET(v.ctrl, c.identificador) "
@@ -344,8 +413,14 @@ inline bool readCards(uint8_t ctrl, Tarjetas::Lista &l) {
 inline void flush() {
     static uint32_t ultimo = 0;
     const uint32_t ahora = millis();
-    if (ahora - ultimo < INTERVALO_MS) return;
+    const bool hayEventos = ventana.nAccesos || ventana.nCambios || ventana.nMovimientos;
+    if (ahora - ultimo < (hayEventos ? EVENTO_MS : INTERVALO_MS)) return;
     ultimo = ahora;
+
+    if (!connectDB()) {   // keep accumulating: card reads and tool moves wait for the DB
+        Serial.println("[SQL] sin conexion a MySQL, se reintenta en 3 s");
+        return;
+    }
 
     // Snapshot and reset before any network call: the receive task runs inside its yields.
     static Ventana v;
@@ -354,21 +429,18 @@ inline void flush() {
         Nodo &n = ventana.nodos[i];
         n.muestras = n.conObjeto = 0;
         n.sumaLuz = 0;
-        n.huboAlarma = n.hayInventario = false;
+        n.huboAlarma = n.hayInventario = n.hayRfid = false;
     }
-    ventana.nAccesos = ventana.nCambios = 0;
+    ventana.nAccesos = ventana.nCambios = ventana.nMovimientos = 0;
     ventana.perdidos = 0;
 
     if (v.perdidos) Serial.printf("[SQL] %u eventos no cupieron en la ventana\n", v.perdidos);
-    if (!connectDB()) {
-        // shortcut: a window that can't be sent is dropped; add a retry buffer if the DB is often unreachable
-        Serial.println("[SQL] sin conexion a MySQL, ventana descartada");
-        return;
-    }
+    // Readings and box flags are a snapshot: a lost one is replaced by the next. Events are not.
     insertReadings(v);
     updateBoxes(v);
-    insertAccesses(v, ahora);
-    insertChanges(v, ahora);
+    if (!insertAccesses(v, ahora)) requeue(ventana.accesos, ventana.nAccesos, v.accesos, v.nAccesos);
+    if (!insertInventory(v, ahora)) requeue(ventana.movimientos, ventana.nMovimientos, v.movimientos, v.nMovimientos);
+    if (!insertChanges(v, ahora)) requeue(ventana.cambios, ventana.nCambios, v.cambios, v.nCambios);
 }
 
 }  // namespace helperSQL
