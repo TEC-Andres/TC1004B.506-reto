@@ -20,7 +20,9 @@ const uint8_t CONTROLADOR_ID = 3;   // dieguito es el 1, jared el 2
 const uint8_t CANAL_ESPNOW = 1;     // debe coincidir con master y los demas nodos
 
 const unsigned long ESCANEO_MS = 5000;     // lectura continua por comparacion (abierta: una cada 3 s)
-const unsigned long MENSAJE_MS = 3000;     // bienvenida / denegado
+const unsigned long AUSENTE_MS = 3000;          // puerta cerrada: sin leerse este tiempo = salio
+const unsigned long REVISION_REPOSO_MS = 250;
+const unsigned long MENSAJE_MS = 3000;    // bienvenida / denegado
 const unsigned long RESULTADO_MS = 10000;  // resumen del inventario tras cerrar
 const unsigned long SIN_SENSORES_MS = 2000;
 
@@ -55,6 +57,10 @@ bool seqVisto = false;
 uint8_t ultimoSeq = 0;
 
 void queueEvents(const InventarioUhf::Epc *lista, uint8_t n, bool entrada) {
+    // lo que aun no se mando se conserva, delante de lo nuevo
+    memmove(eventos, eventos + eventoActual, (nEventos - eventoActual) * sizeof eventos[0]);
+    nEventos -= eventoActual;
+    eventoActual = 0;
     for (uint8_t i = 0; i < n && nEventos < MAX_EVENTOS; i++) {
         BinarySerialization::EventoInventario &e = eventos[nEventos++];
         e = {};
@@ -99,16 +105,12 @@ void compareInventory(const char *quien) {
     nSacados = min(nSacados + s, 63);
 
     Serial.printf("INVENTARIO (%s, responsable: %s): %u en la caja\n",
-                  fase == F_ABIERTA ? "abierta" : "tras cerrar", quien, inventario.nLeidos());
+                  fase == F_ABIERTA ? "abierta" : fase == F_REPOSO ? "cerrada" : "tras cerrar", quien, inventario.nLeidos());
     printList("agregados", agregados, min<uint8_t>(a, InventarioUhf::MAX_TAGS), a);
     printList("sacados", sacados, min<uint8_t>(s, InventarioUhf::MAX_TAGS), s);
 
     // Cada herramienta va al master (EventosInventario); quien la saco lo deduce el dashboard
     // del ultimo acceso autorizado a la caja.
-    // lo que aun no se mando del cierre anterior se conserva, delante de lo nuevo
-    memmove(eventos, eventos + eventoActual, (nEventos - eventoActual) * sizeof eventos[0]);
-    nEventos -= eventoActual;
-    eventoActual = 0;
     queueEvents(agregados, min<uint8_t>(a, InventarioUhf::MAX_TAGS), true);
     queueEvents(sacados, min<uint8_t>(s, InventarioUhf::MAX_TAGS), false);
     inventario.fijarBase();
@@ -211,6 +213,9 @@ void setup() {
     lcdShow("Iniciando...", "");
 
     initEspNow(CANAL_ESPNOW);
+    // El master descarta un evento con el mismo seq que el anterior: tras reiniciar este nodo,
+    // empezar en 0 podria repetir el ultimo seq que vio y perder el primer evento.
+    eventoSeq = RANDOM_REG32;
     // Cada 0.1 s: el siguiente evento pendiente, o el estado si no hay ninguno.
     everyTick([] {
         if (eventoActual == nEventos) return BinarySerialization::send(buildState());
@@ -242,6 +247,10 @@ void loop() {
     switch (fase) {
         case F_BASE:
             if (ahora - faseDesde >= ESCANEO_MS) {
+                // Lo que ya estaba al arrancar tambien va al master (base vacia: todo es "agregado");
+                // si no, el dashboard nunca se entera de lo que hay en la caja.
+                InventarioUhf::Epc base[InventarioUhf::MAX_TAGS];
+                queueEvents(base, min<uint8_t>(inventario.agregados(base, InventarioUhf::MAX_TAGS), InventarioUhf::MAX_TAGS), true);
                 inventario.fijarBase();
                 Serial.printf("Inventario base: %u herramientas\n", inventario.nBase());
                 goToPhase(F_REPOSO);
@@ -250,6 +259,17 @@ void loop() {
         case F_REPOSO:
             // Tarjeta valida pero nadie abrio: el responsable caduca.
             if (responsable[0] && ahora - responsableDesde >= VENTANA_APERTURA_MS) responsable[0] = '\0';
+            // Tambien con la puerta "cerrada" (el TCRT no siempre ve la puerta abrirse): cada tag
+            // se sigue por separado. Uno que no se lee en AUSENTE_MS salio; uno nuevo, entro.
+            if (ahora - faseDesde >= REVISION_REPOSO_MS) {
+                faseDesde = ahora;
+                inventario.olvidarSinLeer(AUSENTE_MS);
+                const uint8_t salieron = inventario.sacados(nullptr, 0);   // solo cuenta, no copia
+                if (salieron || inventario.agregados(nullptr, 0)) {
+                    compareInventory(responsable[0] ? responsable : "Sin acceso");
+                    if (salieron) showMessage("Herramienta", "retirada");
+                }
+            }
             break;
         case F_CONTANDO:
             if (ahora - faseDesde >= ESCANEO_MS) {
