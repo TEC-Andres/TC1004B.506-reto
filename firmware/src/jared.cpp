@@ -8,8 +8,7 @@
 //   - Valida la tarjeta contra la lista de la base de datos.
 //   - Abre el servo con una tarjeta valida y avisa a los otros nodos (CajaProtocolo).
 //   - Con la puerta abierta el servo queda suelto (se mueve a mano); se reactiva y cierra
-//     cuando el nodo de sensores confirma que la puerta se cerro,
-//     cuando suena una alarma, o si nadie abrio en VENTANA_APERTURA_MS.
+//     con otra tarjeta valida, a los VENTANA_APERTURA_MS (60 s) o por intrusion.
 //   - Manda su estado de 128 bits al master (base de datos) cada 0.1 s.
 // ========================================
 
@@ -21,10 +20,10 @@ const unsigned long MANTENER_TARJETA = 1000;
 const unsigned long REENVIO_ACCESO_MS = 200;
 const unsigned long IGNORAR_REPETIDA_MS = 3000;  // margen para retirar la tarjeta
 const unsigned long SIN_SENSORES_MS = 2000;      // sin noticias del nodo de sensores = no sabemos nada de la puerta
-const unsigned long SERVO_MAX_ABIERTO_MS = 60000;  // tope por si el sensor falla con la puerta abierta
-// Una mano frente al TCRT se lee como "puerta cerrada": el servo espera a que siga cerrada este
-// tiempo antes de bloquear, para no golpear la mano.
-const unsigned long CIERRE_SEGURO_MS = 2000;
+// Solo una tarjeta cierra (o VENTANA_APERTURA_MS, 60 s). El TCRT ya no cierra: una mano frente
+// al sensor se leia como "puerta cerrada". Una tarjeta en los primeros MIN_ABIERTO_MS tras abrir
+// se ignora: es la misma lectura repetida y cerraba la caja al abrirla.
+const unsigned long MIN_ABIERTO_MS = 3000;
 
 // Ultima lectura, para el master
 uint32_t tarjeta = 0;
@@ -71,19 +70,25 @@ void onCard(const char *uid, const char *nombre, bool autorizado) {
     ultimoUid = id;
     ultimoUidVisto = millis();
     if (repetida) return;
+    const bool cierra = autorizado && puerta.abierta();   // segunda tarjeta: bloquea
+    if (cierra && millis() - servoAbiertoDesde < MIN_ABIERTO_MS) return;
 
     tarjeta = id;
     tarjetaAutorizada = autorizado;
     ultimaTarjeta = millis();
 
-    ultimoAcceso = CajaProtocolo::acceso(++accesoSeq, autorizado ? CajaProtocolo::ACCESO_VALIDO : CajaProtocolo::ACCESO_DENEGADO,
+    ultimoAcceso = CajaProtocolo::acceso(++accesoSeq,
+                                         cierra ? CajaProtocolo::ACCESO_CERRADO
+                                         : autorizado ? CajaProtocolo::ACCESO_VALIDO : CajaProtocolo::ACCESO_DENEGADO,
                                          autorizado ? nombre : "");
     CajaProtocolo::enviar(ultimoAcceso);
     reenviosPendientes = CajaProtocolo::REENVIOS_ACCESO;
     ultimoReenvio = millis();
 
-    // Con la puerta ya abierta (o en alarma) no hay nada que desbloquear.
-    if (autorizado && !cajaAbierta && cajaAlarma == CajaProtocolo::ALARMA_NINGUNA) {
+    if (cierra) {
+        puerta.cerrar();
+        Serial.println("Servo cerrado: tarjeta");
+    } else if (autorizado && !cajaAbierta && cajaAlarma == CajaProtocolo::ALARMA_NINGUNA) {   // puerta abierta o alarma: nada que desbloquear
         puerta.abrir();
         servoAbiertoDesde = millis();
         vistaAbierta = false;
@@ -115,32 +120,19 @@ void readBox() {
 
 void updateServo() {
     if (!puerta.abierta()) return;
-    const uint32_t ahora = millis();
-
-    if (cajaAlarma != CajaProtocolo::ALARMA_NINGUNA) {   // alarma: cerrar de inmediato
+    if (cajaAlarma == CajaProtocolo::ALARMA_INTRUSION) {   // forzada: cerrar de inmediato
         puerta.cerrar();
-        Serial.println("Servo cerrado por alarma");
+        Serial.println("Servo cerrado por intrusion");
         return;
     }
-    static uint32_t cerradaDesde = 0;
-    if (cajaAbierta) {
-        if (!vistaAbierta) {                              // puerta recien abierta: servo libre para moverlo a mano
-            puerta.soltar();
-            Serial.println("Servo suelto: puerta abierta");
-        }
+    if (cajaAbierta && !vistaAbierta) {                   // puerta recien abierta: servo libre para moverlo a mano
+        puerta.soltar();
         vistaAbierta = true;
-        cerradaDesde = ahora;
-    } else if (vistaAbierta && ahora - cerradaDesde >= CIERRE_SEGURO_MS) {   // se abrio y sigue cerrada
-        puerta.cerrar();
-        Serial.println("Servo cerrado: la puerta se cerro");
-        return;
+        Serial.println("Servo suelto: puerta abierta");
     }
-    if (!vistaAbierta && ahora - servoAbiertoDesde >= CajaProtocolo::VENTANA_APERTURA_MS) {
-        puerta.cerrar();                                  // nadie abrio la puerta
-        Serial.println("Servo cerrado: nadie abrio");
-    } else if (ahora - servoAbiertoDesde >= SERVO_MAX_ABIERTO_MS) {
+    if (millis() - servoAbiertoDesde >= CajaProtocolo::VENTANA_APERTURA_MS) {
         puerta.cerrar();
-        Serial.println("Servo cerrado por tiempo maximo");
+        Serial.println("Servo cerrado: 60 s sin otra tarjeta");
     }
 }
 

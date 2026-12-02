@@ -18,7 +18,8 @@ enum Tipo : uint8_t {
     TIPO_CAJA = 0xA2,    // lo manda el nodo de sensores: puerta y alarma
 };
 
-enum Acceso : uint8_t { ACCESO_NINGUNO = 0, ACCESO_VALIDO = 1, ACCESO_DENEGADO = 2 };
+enum Acceso : uint8_t { ACCESO_NINGUNO = 0, ACCESO_VALIDO = 1, ACCESO_DENEGADO = 2,
+                       ACCESO_CERRADO = 3 };  // tarjeta valida con la caja desbloqueada: la vuelve a bloquear
 
 enum Alarma : uint8_t {
     ALARMA_NINGUNA = 0,
@@ -27,8 +28,9 @@ enum Alarma : uint8_t {
 };
 
 // Tiempos compartidos por los tres nodos.
-constexpr uint32_t VENTANA_APERTURA_MS = 10000;  // tras una tarjeta valida, tiempo para abrir la puerta
-constexpr uint32_t TIEMPO_GRACIA_MS = 30000;     // puerta abierta con acceso antes de la alarma
+// La caja queda desbloqueada hasta otra tarjeta (ACCESO_CERRADO) o este tiempo.
+constexpr uint32_t VENTANA_APERTURA_MS = 60000;
+constexpr uint32_t TIEMPO_GRACIA_MS = VENTANA_APERTURA_MS;   // puerta abierta con acceso antes de la alarma
 constexpr uint32_t REENVIO_MS = 250;             // el estado de la caja se repite cada tanto
 constexpr uint8_t REENVIOS_ACCESO = 5;           // un acceso se repite por si se pierde un paquete
 

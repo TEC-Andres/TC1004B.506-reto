@@ -1,20 +1,29 @@
-/* eslint-disable @next/next/no-img-element -- static SVGs, nothing to optimize */
-import s from "./CajaHero.module.css";
+"use client";
+import { useEffect, type HTMLAttributes } from "react";
+
+declare module "react" {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace JSX {
+    interface IntrinsicElements {
+      "model-viewer": HTMLAttributes<HTMLElement> & Record<string, unknown>;
+    }
+  }
+}
 
 export function CajaHero() {
+  // model-viewer touches `window` on import, so load it only in the browser
+  useEffect(() => { import("@google/model-viewer"); }, []);
+
   return (
-    <div>
-      <div className={s.escena} role="img" aria-label="A 3D ToolNest toolbox opening, with tagged tools rising out of it">
-        <div className={s.caja}>
-          <div className={`${s.cara} ${s.fondo}`} />
-          <div className={`${s.cara} ${s.atras}`} />
-          <div className={`${s.cara} ${s.lado} ${s.izquierda}`}><img src="/favicon.svg" alt="" /></div>
-          <div className={`${s.cara} ${s.lado} ${s.derecha}`}><img src="/favicon.svg" alt="" /></div>
-          <div className={`${s.cara} ${s.frente}`}><img src="/toolnest-contour.svg" alt="" /></div>
-          <div className={s.tapa}><img src="/favicon.svg" alt="" /></div>
-          {[1, 2, 3].map((n) => <img key={n} src="/favicon.svg" alt="" className={s.etiqueta} />)}
-        </div>
-      </div>
-    </div>
+    <a href="/finalPresentation.html" aria-label="Open the ToolNest presentation" className="block rounded-card focus-visible:outline-2 focus-visible:outline-brand-600">
+      <model-viewer
+        src="/toolnest-box.glb"
+        alt="A 3D ToolNest toolbox"
+        auto-rotate=""
+        camera-orbit="-30deg 70deg auto"
+        interaction-prompt="none"
+        style={{ width: "100%", height: "min(440px, 90vw)", cursor: "pointer" }}
+      />
+    </a>
   );
 }

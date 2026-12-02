@@ -46,10 +46,15 @@ const unsigned long MEDIO_CICLO_PITIDO = 150;
 
 bool puertaAbierta = false;
 unsigned long aperturaDesde = 0;
+bool intrusionPendiente = false;   // abierta sin acceso: aun puede llegar la tarjeta (paquete tarde)
+// Tolerancia: la tarjeta puede llegar un poco despues de abrir la puerta.
+const unsigned long INTRUSION_TOLERANCIA_MS = 1500;
 Alarma alarma = ALARMA_NINGUNA;  // se queda hasta que la puerta se cierre
 
 // Acceso que manda el nodo RFID
-bool sesion = false;             // hubo tarjeta valida y la puerta aun no se cierra
+// Igual que el servo de jared: de una tarjeta valida a otra (ACCESO_CERRADO) o VENTANA_APERTURA_MS.
+// Cerrar la puerta no la termina (el TCRT parpadea y la reapertura sonaba como intrusion).
+bool sesion = false;
 unsigned long sesionDesde = 0;
 unsigned long feedbackOkHasta = 0;
 unsigned long feedbackNoHasta = 0;
@@ -192,6 +197,11 @@ void readAccess(unsigned long ahora) {
     } else if (m.valor == ACCESO_DENEGADO) {
       feedbackNoHasta = ahora + FEEDBACK_MS;
       Serial.println("ACCESO DENEGADO");
+    } else if (m.valor == ACCESO_CERRADO) {
+      sesion = false;                                // bloqueada con tarjeta: abrirla ahora es intrusion
+      feedbackOkHasta = 0;
+      Serial.printf("CAJA BLOQUEADA: %s\n", m.nombre);
+      if (modo == M_REPOSO) enterMode(M_REPOSO, ahora);   // corta la melodia de desbloqueo
     }
   }
 }
@@ -204,24 +214,34 @@ void updateDoor(unsigned long ahora) {
     puertaAbierta = abiertaAhora;
     if (puertaAbierta) {
       aperturaDesde = ahora;
-      alarma = sesion ? ALARMA_NINGUNA : ALARMA_INTRUSION;
-      Serial.println(sesion ? "PUERTA ABIERTA (con acceso)" : "PUERTA ABIERTA SIN ACCESO");
+      intrusionPendiente = !sesion;
+      Serial.println(sesion ? "PUERTA ABIERTA (con acceso)" : "PUERTA ABIERTA SIN ACCESO (esperando tarjeta)");
     } else {
       alarma = ALARMA_NINGUNA;
-      sesion = false;
+      intrusionPendiente = false;
       feedbackOkHasta = feedbackNoHasta = 0;
       Serial.println("PUERTA CERRADA");
     }
     announceBox(ahora);
   }
 
-  if (puertaAbierta && alarma == ALARMA_NINGUNA && ahora - aperturaDesde >= TIEMPO_GRACIA_MS) {
-    alarma = ALARMA_TIEMPO;
-    Serial.println("PUERTA ABIERTA MAS DE 30 s");
+  if (intrusionPendiente && sesion) {          // la tarjeta llego tarde: no es intrusion
+    intrusionPendiente = false;
+    Serial.println("Acceso recibido con la puerta abierta: sin alarma");
+  } else if (intrusionPendiente && ahora - aperturaDesde >= INTRUSION_TOLERANCIA_MS) {
+    intrusionPendiente = false;
+    alarma = ALARMA_INTRUSION;
+    Serial.println("INTRUSION: abierta sin acceso");
     announceBox(ahora);
   }
 
-  // Tarjeta valida pero nadie abrio la puerta: la sesion caduca.
+  if (puertaAbierta && !intrusionPendiente && alarma == ALARMA_NINGUNA && ahora - aperturaDesde >= TIEMPO_GRACIA_MS) {
+    alarma = ALARMA_TIEMPO;
+    Serial.printf("PUERTA ABIERTA MAS DE %lu s\n", (unsigned long)(TIEMPO_GRACIA_MS / 1000));
+    announceBox(ahora);
+  }
+
+  // Sin otra tarjeta, la sesion caduca con el servo (VENTANA_APERTURA_MS).
   if (sesion && !puertaAbierta && ahora - sesionDesde >= VENTANA_APERTURA_MS) {
     sesion = false;
     if (modo == M_REPOSO) enterMode(M_REPOSO, ahora);   // caja bloqueada otra vez: corta la melodia de desbloqueo
@@ -251,10 +271,28 @@ BinarySerialization::Sensores buildState() {
 // SETUP / LOOP
 // ========================================
 
+// ---------------- Luz extra en D4 ----------------
+// Independiente de modos y alarmas. Oscuro (LDR <= UMBRAL_OSCURIDAD) -> D4 HIGH.
+// Con D4 HIGH y la puerta abierta el LDR se ignora: la propia luz lo engañaria y la apagaria.
+// Con la puerta cerrada se apaga cuando la lectura pasa de UMBRAL_APAGAR_LUZ (histeresis).
+const uint8_t LUZ_EXTRA = D4;   // GPIO2: debe estar en alto al arrancar, no lo jales a GND
+bool luzExtra = false;
+
+void updateExtraLight() {
+  if (luzExtra && puertaAbierta) return;
+  const bool prender = luzExtra ? lecturaLDR <= UMBRAL_APAGAR_LUZ : lecturaLDR <= UMBRAL_OSCURIDAD;
+  if (prender == luzExtra) return;
+  luzExtra = prender;
+  digitalWrite(LUZ_EXTRA, luzExtra ? HIGH : LOW);
+  Serial.printf("D4 %s (LDR %d)\n", luzExtra ? "HIGH" : "LOW", lecturaLDR);
+}
+
 void setup() {
   Serial.begin(115200);
 
   initPins();
+  pinMode(LUZ_EXTRA, OUTPUT);
+  digitalWrite(LUZ_EXTRA, LOW);
 
   // Se arranca suponiendo la puerta cerrada: si el TCRT dice otra cosa, se nota como un cambio.
   initTCRT(PUERTA_CERRADA_SI_DETECTA);
@@ -285,6 +323,7 @@ void loop() {
   updateBeep(ahora);
   if (modo == M_ABIERTA || (modo == M_REPOSO && !LUZ_BLANCA_SOLO_PUERTA_ABIERTA)) updateLight(ahora);
   if (modo == M_INTRUSION || modo == M_TIEMPO) updateAlarm(ahora);
+  updateExtraLight();
 
   // El estado de la caja se repite: asi un paquete perdido no deja al servo desinformado.
   if (ahora - ultimoCaja >= REENVIO_MS) announceBox(ahora);
