@@ -53,13 +53,14 @@ export default function CajaDetalle() {
             {contenido.length === 0 ? <Empty>El lector no ha registrado herramientas en esta caja.</Empty> : (
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-canvas"><tr><th className={th}>Herramienta</th><th className={th}>Categoría</th><th className={th}>Estado</th><th className={th}>Último movimiento</th></tr></thead>
+                  <thead className="bg-canvas"><tr><th className={th}>RFID</th><th className={th}>Herramienta</th><th className={th}>Categoría</th><th className={th}>Estado</th><th className={th}>Último movimiento</th></tr></thead>
                   <tbody className="divide-y divide-line">
                     {contenido.map((h) => (
                       <tr key={h.etiqueta.epc}>
+                        <td className={`${td} break-all font-mono text-xs`}>{h.etiqueta.epc}</td>
                         <td className={td}>
-                          <Link href={`/herramientas?epc=${h.etiqueta.epc}`} className="font-medium text-brand-600 hover:underline">{h.objeto?.nombreDeObjeto ?? "Objeto desconocido"}</Link>
-                          <p className="text-xs text-ink-muted">{h.objeto?.fabricante} · EPC …{h.etiqueta.epc.slice(-4)}</p>
+                          <Link href={`/herramientas?epc=${h.etiqueta.epc}`} className="font-medium text-brand-600 hover:underline">{h.objeto?.nombreDeObjeto ?? "Sin nombre"}</Link>
+                          {h.objeto?.fabricante && <p className="text-xs text-ink-muted">{h.objeto.fabricante}</p>}
                         </td>
                         <td className={td}>{h.objeto?.categoria ?? "—"}</td>
                         <td className={td}>

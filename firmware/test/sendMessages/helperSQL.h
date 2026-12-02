@@ -322,8 +322,8 @@ inline bool insertAccesses(const Ventana &v, uint32_t ahora) {
              "LEFT JOIN Usuario u ON u.idUsuario = r.idUsuario");
 }
 
-// epcLeido is a FK to EtiquetasHerramienta in the live DB: an unregistered tag would reject
-// the whole batch, so the JOIN skips it (register the tag in the dashboard to see it).
+// Every read is stored, registered or not, so the dashboard shows unknown tags in their box
+// and offers to name them. Needs epcLeido without a FK to EtiquetasHerramienta (createDB.sql).
 inline bool insertInventory(const Ventana &v, uint32_t ahora) {
     if (!v.nMovimientos) return true;
     String q;
@@ -336,12 +336,11 @@ inline bool insertInventory(const Ventana &v, uint32_t ahora) {
         q += ")";
     }
     return execute("INSERT INTO EventosInventario (eventoInventarioID, sensorID, epcLeido, tipoEvento, fechaYHora) "
-             "SELECT UUID(), s.sensorID, t.epc, v.tipo, NOW() - INTERVAL v.edad SECOND "
+             "SELECT UUID(), s.sensorID, v.epc, v.tipo, NOW() - INTERVAL v.edad SECOND "
              "FROM (VALUES " + q + ") AS v(ctrl, epc, tipo, edad) "
              "JOIN Controladores c ON FIND_IN_SET(v.ctrl, c.identificador) "
              "JOIN Sensores s ON s.controladorID = c.controladorID AND s.tipoSensor = '" + SENSOR_UHF + "' "
-             "AND s.estatus = 'Activado' "
-             "JOIN EtiquetasHerramienta t ON t.epc = v.epc");
+             "AND s.estatus = 'Activado'");
 }
 
 inline bool insertChanges(const Ventana &v, uint32_t ahora) {

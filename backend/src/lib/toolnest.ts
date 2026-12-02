@@ -126,6 +126,25 @@ export async function crearUsuario(
   }
 }
 
+// A tag the boxes read but nobody registered: creates its object (only the common name) and the tag.
+export async function crearEtiqueta(epc: string, nombre: string): Promise<{ objetoID: number } | "ocupada"> {
+  pool ??= conectar();
+  const db = await pool.getConnection();
+  try {
+    await db.beginTransaction();
+    const [objeto] = await db.query<mysql.ResultSetHeader>("INSERT INTO Objeto (nombreDeObjeto) VALUES (?)", [nombre]);
+    await db.query("INSERT INTO EtiquetasHerramienta (epc, objetoID) VALUES (?, ?)", [epc, objeto.insertId]);
+    await db.commit();
+    return { objetoID: objeto.insertId };
+  } catch (e) {
+    await db.rollback().catch(() => {});
+    if ((e as { code?: string }).code === "ER_DUP_ENTRY") return "ocupada";
+    throw e;
+  } finally {
+    db.release();
+  }
+}
+
 const SQL_CUENTA = "SELECT u.idUsuario, u.nombreDeUsuario AS nombre, u.rol, u.fotoDePerfil AS foto, u.hashContrasena AS hash";
 
 async function consultar<T>(sql: string, valores: unknown[]) {

@@ -449,7 +449,6 @@ DESCRIBE Accesos;
 DESCRIBE EventosInventario;
 DESCRIBE LecturasSensores;
 
-ALTER TABLE EventosInventario
-ADD CONSTRAINT fk_evento_etiqueta
-FOREIGN KEY (epcLeido)
-REFERENCES EtiquetasHerramienta(epc);
+-- epcLeido sin FK a EtiquetasHerramienta: el master guarda tambien las etiquetas sin registrar,
+-- para que el dashboard las muestre en su caja y se puedan nombrar.
+-- (Una base creada antes: ALTER TABLE EventosInventario DROP FOREIGN KEY fk_evento_etiqueta;)

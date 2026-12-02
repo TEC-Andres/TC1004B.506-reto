@@ -27,6 +27,13 @@ test("detection counts as inside", () => {
   assert.equal(byEpc(4).cajaID, 3);
 });
 
+test("unregistered tag read by a box is listed in that box, with no object", () => {
+  const h = inv.find((x) => x.etiqueta.epc === "E200FFFF0000000000000BAD")!;
+  assert.equal(h.objeto, null);
+  assert.equal(h.cajaID, 2);
+  assert.equal(h.dentro, true);
+});
+
 test("access user is resolved through RFID, unknown card stays null", () => {
   assert.equal(ix.usuarioDeTarjeta("B2C3D4E5")?.nombreDeUsuario, "Ana Gómez");
   assert.equal(ix.usuarioDeTarjeta(null), null);

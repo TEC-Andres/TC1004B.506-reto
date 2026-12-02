@@ -22,7 +22,7 @@ export default function Resumen() {
 
       <Stats className="grid-cols-2 lg:grid-cols-4">
         <Stat href="/cajas" label="Cajas" color="azul" value={data.cajas.length} hint={`${data.cajas.filter((c) => c.estaBloqueada).length} bloqueadas`} />
-        <Stat href="/herramientas?estado=dentro" label="Herramientas en caja" value={dentro} hint={`de ${inv.length} etiquetas registradas`} color="verde" />
+        <Stat href="/herramientas?estado=dentro" label="Herramientas en caja" value={dentro} hint={`de ${data.etiquetas.length} etiquetas registradas`} color="verde" />
         <Stat href="/herramientas?estado=fuera" label="Herramientas fuera" value={fuera.length} color="naranja" hint="Retiradas de su caja" />
         <Stat label="Accesos denegados" value={denegados} color="rojo" hint="Últimas 24 h" href="/actividad" />
       </Stats>

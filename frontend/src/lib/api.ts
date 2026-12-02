@@ -66,6 +66,10 @@ export async function crearUsuario(nuevo: { nombre: string; tarjetaID: string; e
   return cuerpo;
 }
 
+export async function crearEtiqueta(epc: string, nombre: string) {
+  await exigir(await enviar(ENDPOINTS.etiquetas, { epc, nombre }));
+}
+
 // null when the backend can't say who we are (demo mode); a missing session throws SinSesion.
 export async function leerSesion(): Promise<Sesion | null> {
   try {

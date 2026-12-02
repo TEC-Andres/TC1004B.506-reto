@@ -50,7 +50,11 @@ export function inventario(d: Data, ix: Ix): EstadoHerramienta[] {
     const prev = ultimoPorEpc.get(ev.epcLeido);
     if (!prev || t(ev.fechaYHora) > t(prev.fechaYHora)) ultimoPorEpc.set(ev.epcLeido, ev);
   }
-  return d.etiquetas.map((etiqueta) => {
+  // Tags the boxes read but nobody registered yet: listed too (no object), so they can be named.
+  const sinRegistrar = [...ultimoPorEpc.keys()]
+    .filter((epc) => !ix.etiqueta.has(epc))
+    .map((epc): EtiquetaHerramienta => ({ epc, objetoID: -1, fechaDeRegistro: ultimoPorEpc.get(epc)!.fechaYHora, estatus: false }));
+  return [...d.etiquetas, ...sinRegistrar].map((etiqueta) => {
     const ultimo = ultimoPorEpc.get(etiqueta.epc) ?? null;
     const cajaID = ultimo ? ix.cajaDeSensor(ultimo.sensorID) : null;
     const dentro = ultimo ? ultimo.tipoEvento !== "salida" : null;
