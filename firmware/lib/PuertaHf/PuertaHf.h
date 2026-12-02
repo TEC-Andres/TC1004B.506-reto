@@ -26,7 +26,8 @@ public:
     void onEvent(Evento evento) { _evento = evento; }
 
     void abrir();
-    void cerrar();
+    void cerrar();   // vuelve a activar el servo si estaba suelto
+    void soltar();   // desactiva el servo (sigue "abierta") para moverlo a mano
     bool abierta() const { return _abierta; }
     bool lectorOk() const { return _lectorOk; }
 

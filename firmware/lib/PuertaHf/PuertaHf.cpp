@@ -27,7 +27,12 @@ void PuertaHf::abrir() {
 
 void PuertaHf::cerrar() {
     if (_abierta) _servo.write(SERVO_CERRADO);
+    if (!_servo.attached()) _servo.attach(_servoPin);   // tras soltar(): write antes de attach, arranca ya en cerrado
     _abierta = false;
+}
+
+void PuertaHf::soltar() {
+    _servo.detach();   // sin pulso el servo no hace fuerza y se mueve a mano
 }
 
 void PuertaHf::update() {

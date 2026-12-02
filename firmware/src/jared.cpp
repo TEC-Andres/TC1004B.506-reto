@@ -7,7 +7,8 @@
 // TOOLNEST - NODO RFID (tarjeta HF + servo)
 //   - Valida la tarjeta contra la lista de la base de datos.
 //   - Abre el servo con una tarjeta valida y avisa a los otros nodos (CajaProtocolo).
-//   - Cierra el servo cuando el nodo de sensores confirma que la puerta se cerro,
+//   - Con la puerta abierta el servo queda suelto (se mueve a mano); se reactiva y cierra
+//     cuando el nodo de sensores confirma que la puerta se cerro,
 //     cuando suena una alarma, o si nadie abrio en VENTANA_APERTURA_MS.
 //   - Manda su estado de 128 bits al master (base de datos) cada 0.1 s.
 // ========================================
@@ -112,6 +113,10 @@ void updateServo() {
     }
     static uint32_t cerradaDesde = 0;
     if (cajaAbierta) {
+        if (!vistaAbierta) {                              // puerta recien abierta: servo libre para moverlo a mano
+            puerta.soltar();
+            Serial.println("Servo suelto: puerta abierta");
+        }
         vistaAbierta = true;
         cerradaDesde = ahora;
     } else if (vistaAbierta && ahora - cerradaDesde >= CIERRE_SEGURO_MS) {   // se abrio y sigue cerrada
