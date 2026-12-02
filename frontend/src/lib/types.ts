@@ -21,6 +21,7 @@ export type Usuario = {
   nombreDeUsuario: string;
   fechaDeCreacion: string;
   fotoDePerfil: string | null;
+  portada?: string | null; // absent in demo data
   descripcion: string | null;
   sexo: string | null;
   rol?: Rol; // absent in demo data

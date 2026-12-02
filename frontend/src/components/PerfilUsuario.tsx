@@ -5,10 +5,12 @@ import { accesosDe, fmtDia, fmtFecha, hace } from "@/lib/derive";
 import type { Usuario } from "@/lib/types";
 import { useData } from "./DataProvider";
 import { CajaLink } from "./domain";
+import { Readme } from "./Readme";
 import { Avatar, Badge, Card, Empty, Estado, Stat, Stats, td, th } from "./ui";
 
-// Everything about one person, for /usuarios and /perfil. `acciones` sit in the header, `children` under the counts.
-export function PerfilUsuario({ u, acciones, children }: { u: Usuario; acciones?: React.ReactNode; children?: React.ReactNode }) {
+// Everything about one person, for /usuarios and /perfil. `acciones` sit in the header, `children` under the counts;
+// `editable` lets the person edit their README.
+export function PerfilUsuario({ u, acciones, children, editable = false }: { u: Usuario; acciones?: React.ReactNode; children?: React.ReactNode; editable?: boolean }) {
   const { data, ix, inv } = useData();
   const tarjetas = data.rfid.filter((r) => r.idUsuario === u.idUsuario);
   const ids = new Set(tarjetas.map((t) => t.tarjetaID));
@@ -20,7 +22,10 @@ export function PerfilUsuario({ u, acciones, children }: { u: Usuario; acciones?
   return (
     <div className="min-w-0 space-y-6">
       <section className="overflow-hidden rounded-card border border-line bg-surface">
-        <div aria-hidden className="cuadricula h-24 border-b border-line" />
+        {u.portada ? (
+          // eslint-disable-next-line @next/next/no-img-element -- same-origin /api/fotos, like Avatar
+          <img src={u.portada} alt="" className="aspect-[5/1] w-full border-b border-line object-cover" />
+        ) : <div aria-hidden className="cuadricula h-24 border-b border-line" />}
         <div className="px-5 pb-5">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <Avatar nombre={u.nombreDeUsuario} foto={u.fotoDePerfil} className="relative -mt-12 h-24 w-24 text-2xl ring-4 ring-surface" />
@@ -30,13 +35,15 @@ export function PerfilUsuario({ u, acciones, children }: { u: Usuario; acciones?
             <h2 className="break-words text-2xl font-semibold tracking-tight">{u.nombreDeUsuario}</h2>
             {u.rol && <Badge>{u.rol === "admin" ? "Admin" : "Usuario"}</Badge>}
           </div>
-          <p className="mt-1 text-ink-muted">{u.descripcion ?? "Sin descripción"}</p>
           <p className="mt-2 text-sm text-ink-muted">
             Registrado {fmtDia(u.fechaDeCreacion)}
             {equipos.length > 0 && <> · Responsable de {equipos.map((e) => e.nombreDeEquipo).join(", ")}</>}
           </p>
         </div>
       </section>
+
+      {/* prefixed: `children` may carry a key equal to the bare user id */}
+      <Readme key={`readme-${u.idUsuario}`} idUsuario={u.idUsuario} editable={editable} />
 
       <Stats className="sm:grid-cols-3">
         <Stat label="Herramientas a cargo" value={aCargo.length} color="naranja" />

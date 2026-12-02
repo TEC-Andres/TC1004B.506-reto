@@ -2,8 +2,8 @@ import express from "express";
 import dotenv from "dotenv";
 import prisma from "./lib/prisma.js";
 import { rutas } from "./lib/auth.js";
-import { leerFoto, SinBucket, TIPOS, type Extension } from "./lib/fotos.js";
-import { cambiarFoto, crearUsuario, cuentas, leerTabla } from "./lib/toolnest.js";
+import { guardarReadme, leerFoto, leerReadme, SinBucket, TIPOS, type Extension } from "./lib/fotos.js";
+import { cambiarEstatus, cambiarFoto, crearUsuario, cuentas, leerTabla } from "./lib/toolnest.js";
 import { leerImagen, REGLA_FOTO, validarUsuario } from "./lib/usuario.js";
 
 dotenv.config();
@@ -26,20 +26,67 @@ app.use(sesion.requiereSesion);
 app.get("/sesion", sesion.quienSoy);
 app.put("/mi-contrasena", express.json(), sesion.cambiarContrasena);
 app.put("/usuarios/:id/acceso", sesion.soloAdmin, express.json(), sesion.cambiarAcceso);
-app.post("/usuarios", sesion.soloAdmin, express.json({ limit: "1mb" }));
-// Anyone signed in can change their own picture.
-app.put("/mi-foto", express.json({ limit: "1mb" }), async (req, res) => {
-  const idUsuario: string | null = res.locals.sesion.idUsuario;
-  const foto = leerImagen(req.body?.foto);
-  if (!idUsuario) return void res.status(400).json({ error: "La clave de administrador no tiene perfil." });
-  if (!foto) return void res.status(400).json({ error: REGLA_FOTO });
+app.put("/usuarios/:id/estatus", sesion.soloAdmin, express.json(), async (req, res) => {
+  const { activo } = req.body ?? {};
+  if (typeof activo !== "boolean") return void res.status(400).json({ error: "Indica si la cuenta queda activa." });
+  // so there is always an admin left
+  if (req.params.id === res.locals.sesion.idUsuario) return void res.status(400).json({ error: "No puedes desactivar tu propia cuenta." });
   try {
-    await cambiarFoto(idUsuario, foto);
+    if (!(await cambiarEstatus(req.params.id, activo))) return void res.status(404).json({ error: "Ese usuario no existe." });
     res.sendStatus(204);
   } catch (e) {
-    console.error("ToolNest foto de perfil:", e);
+    console.error("ToolNest estatus:", e);
+    res.status(502).json({ error: "ToolNest database error" });
+  }
+});
+app.post("/usuarios", sesion.soloAdmin, express.json({ limit: "1mb" }));
+// Anyone signed in can change their own picture, banner and README.
+const sinPerfil = (res: express.Response) => void res.status(400).json({ error: "La clave de administrador no tiene perfil." });
+const subirImagen = (columna: "fotoDePerfil" | "portada"): express.RequestHandler => async (req, res) => {
+  const idUsuario: string | null = res.locals.sesion.idUsuario;
+  const foto = leerImagen(req.body?.foto);
+  if (!idUsuario) return sinPerfil(res);
+  if (!foto) return void res.status(400).json({ error: REGLA_FOTO });
+  try {
+    await cambiarFoto(idUsuario, foto, columna);
+    res.sendStatus(204);
+  } catch (e) {
+    console.error(`ToolNest ${columna}:`, e);
     if (e instanceof SinBucket) return void res.status(503).json({ error: e.message });
     res.status(502).json({ error: "ToolNest database error" });
+  }
+};
+app.put("/mi-foto", express.json({ limit: "1mb" }), subirImagen("fotoDePerfil"));
+app.put("/mi-portada", express.json({ limit: "1mb" }), subirImagen("portada"));
+const MAXIMO_README = 64 * 1024; // bytes of markdown
+app.put("/mi-readme", express.json({ limit: "256kb" }), async (req, res) => {
+  const idUsuario: string | null = res.locals.sesion.idUsuario;
+  const { readme } = req.body ?? {};
+  if (!idUsuario) return sinPerfil(res);
+  if (typeof readme !== "string" || Buffer.byteLength(readme) > MAXIMO_README) {
+    return void res.status(400).json({ error: "El README debe ser texto de máximo 64 KB." });
+  }
+  try {
+    await guardarReadme(idUsuario, readme.trim() ? readme : "");
+    res.sendStatus(204);
+  } catch (e) {
+    console.error("ToolNest README:", e);
+    if (e instanceof SinBucket) return void res.status(503).json({ error: e.message });
+    res.status(502).json({ error: "ToolNest bucket error" });
+  }
+});
+// Anyone signed in can read anyone's README, like the rest of the data.
+app.get("/usuarios/:id/readme", async (req, res) => {
+  if (!/^[0-9a-f-]{36}$/.test(req.params.id)) return void res.sendStatus(404);
+  try {
+    const texto = await leerReadme(req.params.id);
+    if (texto === null) return void res.sendStatus(404);
+    // plain text, so a browser never renders it as a page
+    res.set({ "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" }).type("text/plain; charset=utf-8").send(texto);
+  } catch (e) {
+    console.error("ToolNest README:", e);
+    if (e instanceof SinBucket) return void res.status(503).json({ error: e.message });
+    res.status(502).json({ error: "ToolNest bucket error" });
   }
 });
 app.use(express.json());
