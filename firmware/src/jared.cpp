@@ -72,6 +72,34 @@ struct Guardado {
 
 Tarjetas::Lista permitidas{};
 
+// true: la lista sale de la base de datos por WiFi (y el nodo se mueve al canal del router).
+// false: solo valen las tarjetas de TARJETAS_FIJAS, sin WiFi.
+const bool USAR_BASE_DE_DATOS = false;
+
+struct TarjetaFija {
+    const char *uid;      // 8 digitos hex (RFID.tarjetaID)
+    const char *nombre;   // maximo 16 caracteres (una linea de la LCD)
+};
+const TarjetaFija TARJETAS_FIJAS[] = {
+    {"72028DC3", "Jared"},
+    {"526B84C3", "Diego"},
+    {"0F5E4483", "Andres"},
+};
+
+void cargarTarjetasFijas() {
+    permitidas = {};
+    for (const TarjetaFija &f : TARJETAS_FIJAS) {
+        Tarjetas::Tarjeta t{};
+        if (!Tarjetas::desdeHex(f.uid, t) || permitidas.n >= Tarjetas::MAX_TARJETAS) {
+            Serial.printf("Tarjeta fija invalida: %s\n", f.uid);
+            continue;
+        }
+        strlcpy(t.nombre, f.nombre, sizeof t.nombre);
+        permitidas.tarjetas[permitidas.n++] = t;
+    }
+    Serial.printf("Tarjetas fijas: %u\n", permitidas.n);
+}
+
 void cargarTarjetas() {
     static Guardado g;
     EEPROM.begin(sizeof g);
@@ -83,7 +111,7 @@ void cargarTarjetas() {
 void actualizarTarjetas() {
     static uint32_t ultima = 0, espera = 0;
     // The query blocks, so never while the door is unlocked.
-    if (puerta.abierta() || cajaAbierta || WiFi.status() != WL_CONNECTED || millis() - ultima < espera) return;
+    if (!USAR_BASE_DE_DATOS || puerta.abierta() || cajaAbierta || WiFi.status() != WL_CONNECTED || millis() - ultima < espera) return;
 
     static Tarjetas::Lista nueva;
     const bool ok = helperSQL::leerTarjetas(CONTROLADOR_ID, nueva);
@@ -195,11 +223,14 @@ void setup() {
         ESP.restart();
     }
 
-    // Join the router for the database. Not blocking: the box works while it connects.
-    // shortcut: without the router, WiFi scanning can delay ESP-NOW packets to the master
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-    cargarTarjetas();
+    if (USAR_BASE_DE_DATOS) {
+        // Join the router for the database. Not blocking: the box works while it connects.
+        // shortcut: without the router, WiFi scanning can delay ESP-NOW packets to the master
+        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+        cargarTarjetas();
+    } else {
+        cargarTarjetasFijas();
+    }
     puerta.onIdentify(identificar);
     puerta.onEvent(onTarjeta);
     puerta.begin();   // lector HF y servo
@@ -215,6 +246,14 @@ void loop() {
     if (millis() - ultimaTarjeta >= MANTENER_TARJETA) {
         estado.tarjetaAlta = estado.tarjetaBaja = 0;
         estado.origenUhf = estado.autorizado = 0;
+    }
+
+    // Para saber que el loop sigue vivo y el lector esta escuchando.
+    static unsigned long ultimoLatidoSerial = 0;
+    if (millis() - ultimoLatidoSerial >= 5000) {
+        ultimoLatidoSerial = millis();
+        Serial.printf("[HF] esperando tarjeta (lector %s, servo %s)\n",
+                      puerta.lectorOk() ? "ok" : "NO RESPONDE", puerta.abierta() ? "abierto" : "cerrado");
     }
 
     // Latido: el master sabe que la caja sigue viva.
