@@ -19,6 +19,7 @@ const uint8_t CANAL_ESPNOW = 1;     // debe coincidir con master y con el canal 
 // la cuenta una sola vez y la misma tarjeta otra vez despues cuenta como lectura nueva.
 const unsigned long MANTENER_TARJETA = 1000;
 const unsigned long REENVIO_ACCESO_MS = 200;
+const unsigned long IGNORAR_REPETIDA_MS = 3000;  // margen para retirar la tarjeta
 const unsigned long SIN_SENSORES_MS = 2000;      // sin noticias del nodo de sensores = no sabemos nada de la puerta
 const unsigned long SERVO_MAX_ABIERTO_MS = 60000;  // tope por si el sensor falla con la puerta abierta
 // Una mano frente al TCRT se lee como "puerta cerrada": el servo espera a que siga cerrada este
@@ -61,7 +62,17 @@ BinarySerialization::Rfid buildState() {
 
 // Cada lectura: al master (base de datos) y a los otros nodos (pantalla, sensores).
 void onCard(const char *uid, const char *nombre, bool autorizado) {
-    tarjeta = BinarySerialization::uidFromHex(uid);
+    // La misma tarjeta otra vez antes de IGNORAR_REPETIDA_MS: aun no la retiran, se ignora.
+    // Cada lectura repetida reinicia la espera, asi dejarla puesta no cuenta como acceso nuevo.
+    static uint32_t ultimoUid = 0;
+    static unsigned long ultimoUidVisto = 0;
+    const uint32_t id = BinarySerialization::uidFromHex(uid);
+    const bool repetida = id == ultimoUid && millis() - ultimoUidVisto < IGNORAR_REPETIDA_MS;
+    ultimoUid = id;
+    ultimoUidVisto = millis();
+    if (repetida) return;
+
+    tarjeta = id;
     tarjetaAutorizada = autorizado;
     ultimaTarjeta = millis();
 
