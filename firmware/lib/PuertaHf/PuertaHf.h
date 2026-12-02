@@ -34,7 +34,6 @@ private:
     static constexpr uint32_t HF_POLL_MS = 100;
     static constexpr uint8_t SERVO_CERRADO = 0;
     static constexpr uint8_t SERVO_ABIERTO = 180;
-
     MFRC522 _reader;
     Servo _servo;
     uint8_t _servoPin;

@@ -42,7 +42,12 @@ const int LED_B = D0;
 const bool TCRT_ACTIVO_LOW = true;
 // El TCRT "ve" la puerta cuando esta cerrada. Si en la caja real es al reves, cambiar a false.
 const bool PUERTA_CERRADA_SI_DETECTA = true;
-const int UMBRAL_OSCURIDAD = 120;   // analogRead menor a esto = poca luz
+const int UMBRAL_OSCURIDAD = 120;   // analogRead menor a esto = poca luz: prende el LED blanco
+const int UMBRAL_APAGAR_LUZ = 800;  // en reposo, el blanco se apaga cuando la lectura sube de esto
+                                    // (alto a proposito: el propio LED ilumina al LDR)
+// true: el blanco solo se prende con la puerta abierta y acceso valido.
+// false: tambien en reposo (puerta cerrada) cuando hay poca luz. Util para probar el LDR.
+const bool LUZ_BLANCA_SOLO_PUERTA_ABIERTA = false;
 
 // TIEMPOS
 const unsigned long ESTABILIDAD_TCRT = 40;
@@ -133,6 +138,48 @@ void actualizarSecuencia(unsigned long ahora) {
 }
 
 // ========================================
+// SONIDOS DEL BUZZER ACTIVO (solo enciende o apaga)
+// ========================================
+
+struct Pulso {
+  bool suena;
+  uint16_t ms;
+};
+
+const Pulso PITIDO_OK[] = {{true, 100}, {false, 100}, {true, 100}};   // pi-pi: lectura valida
+const Pulso PITIDO_NO[] = {{true, 700}};                              // piiiii: lectura invalida
+
+const Pulso* pitido = nullptr;
+uint8_t pitidoN = 0;
+uint8_t pitidoI = 0;
+unsigned long pitidoT = 0;
+
+void iniciarPitido(const Pulso* p, uint8_t n, unsigned long ahora) {
+  pitido = p;
+  pitidoN = n;
+  pitidoI = 0;
+  pitidoT = ahora;
+  digitalWrite(BUZZER_ACTIVO, p[0].suena ? HIGH : LOW);
+}
+
+void detenerPitido() {
+  pitido = nullptr;
+  digitalWrite(BUZZER_ACTIVO, LOW);
+}
+
+void actualizarPitido(unsigned long ahora) {
+  if (!pitido || ahora - pitidoT < pitido[pitidoI].ms) return;
+
+  pitidoI++;
+  pitidoT = ahora;
+  if (pitidoI >= pitidoN) {
+    detenerPitido();
+    return;
+  }
+  digitalWrite(BUZZER_ACTIVO, pitido[pitidoI].suena ? HIGH : LOW);
+}
+
+// ========================================
 // LED RGB
 // ========================================
 
@@ -183,6 +230,7 @@ Modo modo = M_NINGUNO;
 unsigned long modoDesde = 0;
 bool luzEncendida = false;       // blanco: una vez encendido se queda hasta cerrar
 int8_t faseAnterior = -1;        // fase de la sirena / pitido ya pintada
+unsigned long luzCambio = 0;     // ultima vez que el LED blanco cambio (para dejar asentar el LDR)
 int lecturaLDR = 0;
 unsigned long ultimaLecturaLDR = 0;
 
@@ -211,9 +259,10 @@ void entrarModo(Modo nuevo, unsigned long ahora) {
   modoDesde = ahora;
   Serial.printf("MODO: %s\n", nombreModo(nuevo));
 
-  digitalWrite(BUZZER_ACTIVO, LOW);
+  detenerPitido();
   detenerSecuencia();
   luzEncendida = false;
+  luzCambio = ahora;
   faseAnterior = -1;
 
   switch (nuevo) {
@@ -224,10 +273,12 @@ void entrarModo(Modo nuevo, unsigned long ahora) {
     case M_ACCESO_OK:
       colorRGB(false, true, false);
       iniciarSecuencia(TONO_OK, TOTAL(TONO_OK), false, ahora);
+      iniciarPitido(PITIDO_OK, TOTAL(PITIDO_OK), ahora);
       break;
     case M_ACCESO_NO:
       colorRGB(false, false, true);
       iniciarSecuencia(TONO_ERROR, TOTAL(TONO_ERROR), false, ahora);
+      iniciarPitido(PITIDO_NO, TOTAL(PITIDO_NO), ahora);
       break;
     case M_ABIERTA:
       colorRGB(false, false, false);
@@ -238,12 +289,21 @@ void entrarModo(Modo nuevo, unsigned long ahora) {
 }
 
 // Poca luz con la puerta abierta: LED blanco hasta que se cierre.
+// Con la puerta abierta el blanco se queda hasta que se cierre. En reposo tambien se apaga
+// si la luz sube (lectura mayor a UMBRAL_APAGAR_LUZ).
 void actualizarLuz(unsigned long ahora) {
-  if (luzEncendida || ahora - modoDesde < ASENTAR_LDR_MS) return;
-  if (lecturaLDR < UMBRAL_OSCURIDAD) {
+  if (ahora - luzCambio < ASENTAR_LDR_MS) return;   // dejar que el LDR se asiente tras cada cambio
+
+  if (!luzEncendida && lecturaLDR < UMBRAL_OSCURIDAD) {
     colorRGB(true, true, true);
     luzEncendida = true;
-    Serial.println("LED BLANCO (poca luz)");
+    luzCambio = ahora;
+    Serial.printf("LED BLANCO encendido (LDR %d < %d)\n", lecturaLDR, UMBRAL_OSCURIDAD);
+  } else if (luzEncendida && modo == M_REPOSO && lecturaLDR > UMBRAL_APAGAR_LUZ) {
+    colorRGB(false, false, false);
+    luzEncendida = false;
+    luzCambio = ahora;
+    Serial.printf("LED BLANCO apagado (LDR %d > %d)\n", lecturaLDR, UMBRAL_APAGAR_LUZ);
   }
 }
 
@@ -414,7 +474,8 @@ void loop() {
   if (nuevo != modo) entrarModo(nuevo, ahora);
 
   actualizarSecuencia(ahora);
-  if (modo == M_ABIERTA) actualizarLuz(ahora);
+  actualizarPitido(ahora);
+  if (modo == M_ABIERTA || (modo == M_REPOSO && !LUZ_BLANCA_SOLO_PUERTA_ABIERTA)) actualizarLuz(ahora);
   if (modo == M_INTRUSION || modo == M_TIEMPO) actualizarAlarma(ahora);
 
   // El estado de la caja se repite: asi un paquete perdido no deja al servo desinformado.
