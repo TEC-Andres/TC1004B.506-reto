@@ -20,6 +20,9 @@ const unsigned long MANTENER_TARJETA = 1000;
 const unsigned long REENVIO_ACCESO_MS = 200;
 const unsigned long SIN_SENSORES_MS = 2000;      // sin noticias del nodo de sensores = no sabemos nada de la puerta
 const unsigned long SERVO_MAX_ABIERTO_MS = 60000;  // tope por si el sensor falla con la puerta abierta
+// Una mano frente al TCRT se lee como "puerta cerrada": el servo espera a que siga cerrada este
+// tiempo antes de bloquear, para no golpear la mano.
+const unsigned long CIERRE_SEGURO_MS = 2000;
 
 // Ultima lectura, para el master
 uint32_t tarjeta = 0;
@@ -107,8 +110,11 @@ void updateServo() {
         Serial.println("Servo cerrado por alarma");
         return;
     }
-    if (cajaAbierta) vistaAbierta = true;
-    else if (vistaAbierta) {                              // se abrio y ya se cerro de verdad
+    static uint32_t cerradaDesde = 0;
+    if (cajaAbierta) {
+        vistaAbierta = true;
+        cerradaDesde = ahora;
+    } else if (vistaAbierta && ahora - cerradaDesde >= CIERRE_SEGURO_MS) {   // se abrio y sigue cerrada
         puerta.cerrar();
         Serial.println("Servo cerrado: la puerta se cerro");
         return;
