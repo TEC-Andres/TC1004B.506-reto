@@ -8,13 +8,14 @@ import { BusquedaFiltros, CHIPS_ACTIVIDAD, filtrosActividad } from "@/components
 import { ActividadPaginada, CajaFlags, EstadoHerramientaBadge, Ubicacion } from "@/components/domain";
 import { Sparkline } from "@/components/Sparkline";
 import { Badge, Card, Empty, Estado, Icon, PageHeader, td, th } from "@/components/ui";
-import { accesosDe, actividad, controladorDe, filtrarActividad, type Actividad, fmtDia, fmtFecha, hace, lecturasDe } from "@/lib/derive";
+import { accesosDe, actividad, usuarioEnUso, controladorDe, filtrarActividad, type Actividad, fmtDia, fmtFecha, hace, lecturasDe } from "@/lib/derive";
 
 export default function CajaDetalle() {
   const { id } = useParams<{ id: string }>();
-  const { data, ix, inv } = useData();
-  const caja = ix.caja.get(Number(id));
-  const feed = useMemo(() => actividad(data, ix).filter((a) => a.cajaID === Number(id)), [data, ix, id]);
+  const { data, ix, inv, enLinea } = useData();
+  // String compare: live ids are UUIDs, demo ids are numbers
+  const caja = data.cajas.find((c) => String(c.cajaID) === id);
+  const feed = useMemo(() => actividad(data, ix).filter((a) => String(a.cajaID) === id), [data, ix, id]);
 
   if (!caja) {
     return (
@@ -40,25 +41,26 @@ export default function CajaDetalle() {
         <Icon name="back" className="h-4 w-4" /> Cajas
       </Link>
       <PageHeader title={caja.nombreDeCaja} subtitle={ix.equipo.get(caja.equipoID)?.nombreDeEquipo ?? "Sin equipo"}>
-        <CajaFlags caja={caja} />
+        <CajaFlags caja={caja} usuario={usuarioEnUso(data, ix, caja)} online={enLinea[String(caja.cajaID)] ?? false} />
       </PageHeader>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card title="Ubicación aproximada">
-            <p className="text-sm font-medium"><Ubicacion valor={caja.localizacionAproximada} vacio="Sin ubicación registrada" /></p>
+            <p className="text-sm font-medium"><Ubicacion valor={caja.localizacionAproximada} /></p>
           </Card>
           <Card title={`Contenido (${contenido.filter((h) => h.dentro).length} en caja)`} flush>
             {contenido.length === 0 ? <Empty>El lector no ha registrado herramientas en esta caja.</Empty> : (
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-canvas"><tr><th className={th}>Herramienta</th><th className={th}>Categoría</th><th className={th}>Estado</th><th className={th}>Último movimiento</th></tr></thead>
+                  <thead className="bg-canvas"><tr><th className={th}>RFID</th><th className={th}>Herramienta</th><th className={th}>Categoría</th><th className={th}>Estado</th><th className={th}>Último movimiento</th></tr></thead>
                   <tbody className="divide-y divide-line">
                     {contenido.map((h) => (
                       <tr key={h.etiqueta.epc}>
+                        <td className={`${td} break-all font-mono text-xs`}>{h.etiqueta.epc}</td>
                         <td className={td}>
-                          <Link href={`/herramientas?epc=${h.etiqueta.epc}`} className="font-medium text-brand-600 hover:underline">{h.objeto?.nombreDeObjeto ?? "Objeto desconocido"}</Link>
-                          <p className="text-xs text-ink-muted">{h.objeto?.fabricante} · EPC …{h.etiqueta.epc.slice(-4)}</p>
+                          <Link href={`/herramientas?epc=${h.etiqueta.epc}`} className="font-medium text-brand-600 hover:underline">{h.objeto?.nombreDeObjeto ?? "Sin nombre"}</Link>
+                          {h.objeto?.fabricante && <p className="text-xs text-ink-muted">{h.objeto.fabricante}</p>}
                         </td>
                         <td className={td}>{h.objeto?.categoria ?? "—"}</td>
                         <td className={td}>

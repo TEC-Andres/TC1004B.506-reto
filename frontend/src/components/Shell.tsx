@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { DataProvider, useData } from "./DataProvider";
 import { Icon } from "./ui";
+import { NuevaEtiqueta } from "./NuevaEtiqueta";
 import { UserMenu } from "./UserMenu";
 import { hace } from "@/lib/derive";
 
@@ -68,6 +69,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+      <NuevaEtiqueta />
       </DataProvider>
     </div>
   );

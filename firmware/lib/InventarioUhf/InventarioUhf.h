@@ -36,6 +36,8 @@ public:
 
     void iniciarEscaneo() { _nLeidos = 0; }
     void fijarBase();  // lo leido pasa a ser la referencia
+    // Saca de lo leido los tags que no se leen hace mas de `ms`: para sacados() ya no estan.
+    void olvidarSinLeer(uint32_t ms);
 
     uint8_t nLeidos() const { return _nLeidos; }
     uint8_t nBase() const { return _nBase; }
@@ -50,6 +52,7 @@ private:
 
     YRM100 &_uhf;
     Epc _leidos[MAX_TAGS];
+    uint32_t _vistoEn[MAX_TAGS] = {};  // millis() de la ultima lectura de cada _leidos[i]
     Epc _base[MAX_TAGS];
     uint8_t _nLeidos = 0;
     uint8_t _nBase = 0;

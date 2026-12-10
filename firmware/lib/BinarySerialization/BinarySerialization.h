@@ -35,11 +35,12 @@ constexpr uint8_t BITS_TIPO = 4;
     X(ledVerde,            1)                                                         \
     X(ledAzul,             1)
 
-// jared.cpp: HF card reader + servo. 45 of 128 bits used.
+// jared.cpp: HF card reader + servo. 46 of 128 bits used.
 #define RFID_CAMPOS(X)                                                                \
     X(controladorID,       8)                                                         \
     X(autorizado,          1)  /* door opened (Accesos.resultado)                 */ \
-    X(tarjeta,            32)  /* HF UID (RFID.tarjetaID), 0 = no card this second */
+    X(tarjeta,            32)  /* HF UID (RFID.tarjetaID), 0 = no card this second */ \
+    X(servoAbierto,        1)  /* box unlocked (Caja.estaBloqueada = 0)           */
 
 // inventario.cpp: YRM100 inventory + LCD. 42 of 128 bits used.
 #define INVENTARIO_CAMPOS(X)                                                          \
@@ -49,10 +50,20 @@ constexpr uint8_t BITS_TIPO = 4;
     X(alarma,              2)  /* CajaProtocolo::Alarma                            */ \
     X(nBase,               6)  /* tags in the reference inventory (max 32)        */ \
     X(nLeidos,             6)  /* tags in the current scan                        */ \
-    X(nAgregados,          6)  /* last close: tags added                          */ \
-    X(nSacados,            6)  /* last close: tags removed                        */
+    X(nAgregados,          6)  /* this/last opening: tags added                   */ \
+    X(nSacados,            6)  /* this/last opening: tags removed                 */
 
-enum Tipo : uint8_t { TIPO_NINGUNO = 0, TIPO_SENSORES = 1, TIPO_RFID = 2, TIPO_INVENTARIO = 3 };
+// inventario.cpp, one per tool placed/taken. Sent instead of the state packet and repeated,
+// so a lost frame doesn't lose the event; the master drops the repeats by seq. 121 of 128 bits.
+#define EVENTO_INVENTARIO_CAMPOS(X)                                                   \
+    X(controladorID,       8)                                                         \
+    X(seq,                 8)  /* +1 per event                                    */ \
+    X(entrada,             1)  /* 1 = placed in the box, 0 = taken out            */ \
+    X(epcLen,              4)  /* EPC bytes (max 12)                              */ \
+    X(epcAlta,            32)  /* top 32 bits of the 96-bit EPC                   */ \
+    X(epcBaja,            64)  /* low 64 bits                                     */
+
+enum Tipo : uint8_t { TIPO_NINGUNO = 0, TIPO_SENSORES = 1, TIPO_RFID = 2, TIPO_INVENTARIO = 3, TIPO_EVENTO_INVENTARIO = 4 };
 
 inline void putBits(uint8_t out[TAM], uint8_t &pos, uint64_t v, uint8_t bits) {
     for (int8_t i = bits - 1; i >= 0; i--, pos++)
@@ -101,6 +112,7 @@ inline Tipo packetType(const uint8_t in[TAM]) { return Tipo(in[0] >> (8 - BITS_T
 BS_PAQUETE(Sensores, TIPO_SENSORES, SENSORES_CAMPOS)
 BS_PAQUETE(Rfid, TIPO_RFID, RFID_CAMPOS)
 BS_PAQUETE(Inventario, TIPO_INVENTARIO, INVENTARIO_CAMPOS)
+BS_PAQUETE(EventoInventario, TIPO_EVENTO_INVENTARIO, EVENTO_INVENTARIO_CAMPOS)
 
 // "0101..." 128 chars + '\0'
 inline void toBits(const uint8_t in[TAM], char out[TAM * 8 + 1]) {
@@ -121,6 +133,28 @@ inline uint32_t uidFromHex(const char *hex) {
 
 // 8 upper-case hex digits, as RFID.tarjetaID keys it.
 inline void uidToHex(uint32_t uid, char out[9]) { snprintf(out, 9, "%08lX", (unsigned long)uid); }
+
+// EPC bytes (big-endian, max 12) into the packet.
+inline void putEpc(EventoInventario &e, const uint8_t *bytes, uint8_t len) {
+    if (len > 12) len = 12;
+    uint32_t alta = 0;
+    uint64_t baja = 0;
+    for (uint8_t i = 0; i < len; i++) {
+        alta = alta << 8 | uint32_t(baja >> 56);
+        baja = baja << 8 | bytes[i];
+    }
+    e.epcLen = len;
+    e.epcAlta = alta;
+    e.epcBaja = baja;
+}
+
+// Upper-case hex, 2 digits per EPC byte, as EtiquetasHerramienta.epc keys it.
+inline void epcToHex(const EventoInventario &e, char out[25]) {
+    char todo[25];
+    snprintf(todo, sizeof todo, "%08lX%08lX%08lX", (unsigned long)e.epcAlta,
+             (unsigned long)uint32_t(e.epcBaja >> 32), (unsigned long)uint32_t(e.epcBaja));
+    strcpy(out, todo + 24 - 2 * (e.epcLen > 12 ? 12 : e.epcLen));
+}
 
 // ESP-NOW (Arduino only, in BinarySerialization.cpp)
 bool begin(uint8_t channel);

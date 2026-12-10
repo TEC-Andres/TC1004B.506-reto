@@ -50,7 +50,11 @@ export function inventario(d: Data, ix: Ix): EstadoHerramienta[] {
     const prev = ultimoPorEpc.get(ev.epcLeido);
     if (!prev || t(ev.fechaYHora) > t(prev.fechaYHora)) ultimoPorEpc.set(ev.epcLeido, ev);
   }
-  return d.etiquetas.map((etiqueta) => {
+  // Tags the boxes read but nobody registered yet: listed too (no object), so they can be named.
+  const sinRegistrar = [...ultimoPorEpc.keys()]
+    .filter((epc) => !ix.etiqueta.has(epc))
+    .map((epc): EtiquetaHerramienta => ({ epc, objetoID: -1, fechaDeRegistro: ultimoPorEpc.get(epc)!.fechaYHora, estatus: false }));
+  return [...d.etiquetas, ...sinRegistrar].map((etiqueta) => {
     const ultimo = ultimoPorEpc.get(etiqueta.epc) ?? null;
     const cajaID = ultimo ? ix.cajaDeSensor(ultimo.sensorID) : null;
     const dentro = ultimo ? ultimo.tipoEvento !== "salida" : null;
@@ -83,6 +87,13 @@ export function controladorDe(d: Data, cajaID: number): Controlador | null {
 
 export function accesosDe(d: Data, filtro: (a: Acceso) => boolean) {
   return d.accesos.filter(filtro).sort(newestFirst((a) => a.fechaYHora));
+}
+
+// Who is using an unlocked box: the last card authorized at it (the box locks again when the door closes).
+export function usuarioEnUso(d: Data, ix: Ix, caja: Caja): Usuario | null {
+  if (caja.estaBloqueada) return null;
+  const acceso = accesosDe(d, (a) => a.cajaID === caja.cajaID && a.resultado === "autorizado")[0];
+  return acceso ? ix.usuarioDeTarjeta(acceso.tarjetaID) : null;
 }
 
 export type Tono = "ok" | "warn" | "bad" | "neutral";

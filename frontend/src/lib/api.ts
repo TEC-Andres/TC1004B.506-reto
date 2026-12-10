@@ -66,6 +66,10 @@ export async function crearUsuario(nuevo: { nombre: string; tarjetaID: string; e
   return cuerpo;
 }
 
+export async function crearEtiqueta(epc: string, nombre: string) {
+  await exigir(await enviar(ENDPOINTS.etiquetas, { epc, nombre }));
+}
+
 // null when the backend can't say who we are (demo mode); a missing session throws SinSesion.
 export async function leerSesion(): Promise<Sesion | null> {
   try {
@@ -122,4 +126,9 @@ export async function leerReadme(idUsuario: Usuario["idUsuario"]) {
   const res = await fetch(`/api/${ENDPOINTS.usuarios}/${idUsuario}/readme`);
   if (res.status === 404) return null;
   return (await exigir(res)).text();
+}
+
+// Newest device write per log table, and which boxes are on (backend /pulso).
+export function leerPulso() {
+  return getJSON<{ ultimo: string; enLinea: Record<string, boolean> }>("pulso");
 }

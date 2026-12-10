@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 import prisma from "./lib/prisma.js";
 import { rutas } from "./lib/auth.js";
 import { guardarReadme, leerFoto, leerReadme, SinBucket, TIPOS, type Extension } from "./lib/fotos.js";
-import { cambiarEstatus, cambiarFoto, crearUsuario, cuentas, leerTabla } from "./lib/toolnest.js";
+import { cambiarEstatus, cambiarFoto, crearEtiqueta, crearUsuario, cuentas, leerPulso, leerTabla } from "./lib/toolnest.js";
 import { leerImagen, REGLA_FOTO, validarUsuario } from "./lib/usuario.js";
 
 dotenv.config();
@@ -129,6 +129,30 @@ app.post("/usuarios", async (req, res) => {
   } catch (e) {
     console.error("ToolNest crear usuario:", e);
     if (e instanceof SinBucket) return void res.status(503).json({ error: e.message });
+    res.status(502).json({ error: "ToolNest database error" });
+  }
+});
+
+app.post("/etiquetas-herramienta", sesion.soloAdmin, async (req, res) => {
+  const epc = typeof req.body?.epc === "string" ? req.body.epc.trim() : ""; // as the master stored it, so the joins match
+  const nombre = typeof req.body?.nombre === "string" ? req.body.nombre.trim() : "";
+  if (!/^[0-9A-F]{1,64}$/i.test(epc)) return void res.status(400).json({ error: "EPC inválido." });
+  if (!nombre || nombre.length > 255) return void res.status(400).json({ error: "Escribe el nombre común (máximo 255 caracteres)." });
+  try {
+    const creada = await crearEtiqueta(epc, nombre);
+    if (creada === "ocupada") return void res.status(409).json({ error: "Esa etiqueta ya está registrada." });
+    res.status(201).json(creada);
+  } catch (e) {
+    console.error("ToolNest crear etiqueta:", e);
+    res.status(502).json({ error: "ToolNest database error" });
+  }
+});
+
+app.get("/pulso", async (_req, res) => {
+  try {
+    res.json(await leerPulso());
+  } catch (e) {
+    console.error("ToolNest pulso:", e);
     res.status(502).json({ error: "ToolNest database error" });
   }
 });

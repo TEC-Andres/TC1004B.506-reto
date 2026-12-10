@@ -43,20 +43,22 @@ Tarjetas::Lista permitidas{};
 
 // true: la lista sale de la base de datos por WiFi (y el nodo se mueve al canal del router).
 // false: solo valen las tarjetas de TARJETAS_FIJAS, sin WiFi.
-const bool USAR_BASE_DE_DATOS = false;
+// Altas desde el dashboard (Usuarios > Agregar): llegan aqui en <= CONSULTA_MS, sin recompilar.
+const bool USAR_BASE_DE_DATOS = true;
 
 struct TarjetaFija {
     const char *uid;      // 8 digitos hex (RFID.tarjetaID)
     const char *nombre;   // maximo 16 caracteres (una linea de la LCD)
 };
+// Con base de datos solo se usan si la flash esta vacia (primer arranque sin red).
 const TarjetaFija TARJETAS_FIJAS[] = {
     {"72028DC3", "Jared"},
-    {"526B84C3", "Diego"},
-    {"0F5E4483", "Andres"},
+    {"526B84C3", "Diego"}
 };
 
 void loadFixedCards() {
     permitidas = {};
+    
     for (const TarjetaFija &f : TARJETAS_FIJAS) {
         Tarjetas::Tarjeta t{};
         if (!Tarjetas::desdeHex(f.uid, t) || permitidas.n >= Tarjetas::MAX_TARJETAS) {
@@ -73,7 +75,11 @@ void loadCards() {
     static Guardado g;
     EEPROM.begin(sizeof g);
     EEPROM.get(0, g);
-    if (g.magia == EEPROM_MAGIA && g.lista.n <= Tarjetas::MAX_TARJETAS) permitidas = g.lista;
+    if (g.magia != EEPROM_MAGIA || g.lista.n > Tarjetas::MAX_TARJETAS) {
+        loadFixedCards();   // never read from the DB yet: at least the fixed cards open
+        return;
+    }
+    permitidas = g.lista;
     Serial.printf("Tarjetas guardadas: %u\n", permitidas.n);
 }
 

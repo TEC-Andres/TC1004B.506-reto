@@ -3,7 +3,7 @@ import mysql, { type FieldPacket, type RowDataPacket } from "mysql2/promise";
 import { hashContrasena, type CuentaConHash, type Cuentas, type Rol } from "./auth.js";
 import { borrarFoto, subirFoto, type Extension } from "./fotos.js";
 
-// ToolNest on Aiven MySQL: the same database the ESP-NOW master writes to every 5 s.
+// ToolNest on Aiven MySQL: the same database the ESP-NOW master writes to every 3 s.
 // Created on first use so it reads .env after index.ts runs dotenv.config().
 let pool: mysql.Pool | undefined;
 const conectar = () => mysql.createPool({
@@ -42,7 +42,7 @@ export const TABLAS: Record<string, { tabla: string; fecha?: string }> = {
   "consultas-ia": { tabla: "ConsultasIA", fecha: "fechaDeConsulta" },
 };
 
-// shortcut: log tables return only the newest rows (the master adds ~2 per 5 s); page with ?limit if needed
+// shortcut: log tables return only the newest rows (the master adds ~2 per 3 s); page with ?limit if needed
 const LIMITE = 1000;
 const LIMITE_MAXIMO = 10000;
 
@@ -126,6 +126,25 @@ export async function crearUsuario(
   }
 }
 
+// A tag the boxes read but nobody registered: creates its object (only the common name) and the tag.
+export async function crearEtiqueta(epc: string, nombre: string): Promise<{ objetoID: number } | "ocupada"> {
+  pool ??= conectar();
+  const db = await pool.getConnection();
+  try {
+    await db.beginTransaction();
+    const [objeto] = await db.query<mysql.ResultSetHeader>("INSERT INTO Objeto (nombreDeObjeto) VALUES (?)", [nombre]);
+    await db.query("INSERT INTO EtiquetasHerramienta (epc, objetoID) VALUES (?, ?)", [epc, objeto.insertId]);
+    await db.commit();
+    return { objetoID: objeto.insertId };
+  } catch (e) {
+    await db.rollback().catch(() => {});
+    if ((e as { code?: string }).code === "ER_DUP_ENTRY") return "ocupada";
+    throw e;
+  } finally {
+    db.release();
+  }
+}
+
 const SQL_CUENTA = "SELECT u.idUsuario, u.nombreDeUsuario AS nombre, u.rol, u.fotoDePerfil AS foto, u.hashContrasena AS hash";
 
 async function consultar<T>(sql: string, valores: unknown[]) {
@@ -196,4 +215,29 @@ export async function cambiarFoto(idUsuario: string, foto: { bytes: Buffer; ext:
   // only files this app uploaded; the new picture is already saved, so a failure here is just logged
   const vieja = antes?.foto?.match(/^\/api\/fotos\/([0-9a-f-]{36}\.(?:jpg|png|webp))$/)?.[1];
   if (vieja) await borrarFoto(vieja).catch((err) => console.error(`Foto huérfana ${vieja}:`, err));
+}
+
+// What the dashboard polls every second: it reloads the tables only when this changes.
+// enLinea is computed with the DB's clock: a box is on while its readings keep arriving
+// (the master stores them every 3 s, so 13 s = three missed rounds).
+const SQL_PULSO = `
+  SELECT c.cajaID, COUNT(l.sensorID) > 0 AS enLinea,
+    (SELECT MAX(fechaYHora) FROM LecturasSensores) AS lecturas,
+    (SELECT MAX(fechaYHora) FROM Accesos) AS accesos,
+    (SELECT MAX(fechaYHora) FROM EventosInventario) AS inventario,
+    (SELECT MAX(fechaYHora) FROM EventosActuadores) AS actuadores
+  FROM Caja c
+  LEFT JOIN Controladores k ON k.cajaID = c.cajaID
+  LEFT JOIN Sensores s ON s.controladorID = k.controladorID
+  LEFT JOIN LecturasSensores l ON l.sensorID = s.sensorID AND l.fechaYHora >= NOW() - INTERVAL 13 sECOND
+  GROUP BY c.cajaID`;
+
+export async function leerPulso() {
+  pool ??= conectar();
+  const [filas] = await pool.query<RowDataPacket[]>(SQL_PULSO);
+  const f = filas[0];
+  return {
+    ultimo: f ? [f.lecturas, f.accesos, f.inventario, f.actuadores].map(String).join("|") : "",
+    enLinea: Object.fromEntries(filas.map((r) => [String(r.cajaID), Boolean(r.enLinea)])),
+  };
 }

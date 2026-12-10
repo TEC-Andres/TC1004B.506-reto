@@ -30,7 +30,7 @@ export function Login({ onOk }: { onOk: () => void }) {
       <Rejilla />
       {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing to optimize */}
       <img src="/toolnest.svg" alt="ToolNest" width={1530} height={704} className="h-24 w-auto" />
-      <form onSubmit={entrar} className="w-full max-w-sm space-y-4 rounded-card border border-line bg-surface p-5 shadow-card">
+      <form onSubmit={entrar} className="w-full max-w-sm space-y-4 rounded-card border border-line bg-surface p-3 shadow-card">
         <h1 className="text-lg font-semibold text-ink">Iniciar sesión en ToolNest</h1>
         <label className="block text-sm font-medium">
           Nombre de usuario
